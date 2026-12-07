@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.adanahava.weather.domain.model.AppLanguage
+import com.adanahava.weather.domain.model.ClimateNormals
 import com.adanahava.weather.domain.model.DailyForecast
 import com.adanahava.weather.domain.model.HourlyPoint
 import com.adanahava.weather.domain.model.HybridCurrentCondition
@@ -232,6 +233,7 @@ fun TodayScreen(
             Spacer(modifier = Modifier.height(8.dp))
             AtmosphericMetricsGrid(
                 current = report.blendedCurrent,
+                normals = report.normals,
                 settings = settings
             )
         }
@@ -562,6 +564,7 @@ private fun HourlyQuickCard(
 @Composable
 private fun AtmosphericMetricsGrid(
     current: HybridCurrentCondition,
+    normals: ClimateNormals?,
     settings: UserSettings
 ) {
     val lang = settings.language
@@ -639,6 +642,28 @@ private fun AtmosphericMetricsGrid(
                 title = WeatherFormatting.tr("UV Index & VPD", "UV İndeksi & VPD", lang),
                 value = current.uvIndex?.let { String.format(Locale.US, "UV %.1f", it) } ?: "--",
                 subtitle = current.vpdKpa?.let { String.format(Locale.US, "VPD: %.2f kPa", it) } ?: "VPD: --"
+            )
+        }
+
+        if (normals != null) {
+            val meanMax = WeatherFormatting.formatTemp(normals.meanMaxC, settings.tempUnit, 1)
+            val meanMin = WeatherFormatting.formatTemp(normals.meanMinC, settings.tempUnit, 1)
+            val recMax = WeatherFormatting.formatTemp(normals.recordMaxC, settings.tempUnit, 1)
+            val recMin = WeatherFormatting.formatTemp(normals.recordMinC, settings.tempUnit, 1)
+            MetricCard(
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Rounded.Thermostat,
+                title = WeatherFormatting.tr("MGM Climate Normals (Adana)", "MGM İklim Normalleri (Adana)", lang),
+                value = WeatherFormatting.tr(
+                    "Avg Max $meanMax · Avg Min $meanMin",
+                    "Ort. En Yüksek $meanMax · Ort. En Düşük $meanMin",
+                    lang
+                ),
+                subtitle = WeatherFormatting.tr(
+                    "Historical Record: High $recMax / Low $recMin",
+                    "Tarihi Rekor: En Yüksek $recMax / En Düşük $recMin",
+                    lang
+                )
             )
         }
     }

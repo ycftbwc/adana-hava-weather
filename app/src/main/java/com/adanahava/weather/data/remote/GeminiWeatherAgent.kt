@@ -115,6 +115,12 @@ class GeminiWeatherAgent {
             appendLine("EU AQI=${aq.europeanAqi ?: "-"}, PM2.5=${fmtOpt(aq.pm25, 1)}µg/m³, PM10=${fmtOpt(aq.pm10, 1)}µg/m³, SaharanDust=${fmtOpt(aq.dustUgM3, 1)}µg/m³, O3=${fmtOpt(aq.ozone, 1)}µg/m³")
             appendLine("Pollen: Olive=${fmtOpt(aq.olivePollen, 1)}, Grass=${fmtOpt(aq.grassPollen, 1)}, Birch=${fmtOpt(aq.birchPollen, 1)}, Mugwort=${fmtOpt(aq.mugwortPollen, 1)}, Ragweed=${fmtOpt(aq.ragweedPollen, 1)}, Alder=${fmtOpt(aq.alderPollen, 1)}")
         }
+
+        report.normals?.let { n ->
+            appendLine()
+            appendLine("--- CLIMATE NORMALS (${n.month}/${n.day}) ---")
+            appendLine("Mean=${fmtOpt(n.meanC, 1)}°C, MeanMax=${fmtOpt(n.meanMaxC, 1)}°C, MeanMin=${fmtOpt(n.meanMinC, 1)}°C, RecordMax=${fmtOpt(n.recordMaxC, 1)}°C, RecordMin=${fmtOpt(n.recordMinC, 1)}°C")
+        }
     }
 
     suspend fun askWeatherAgent(

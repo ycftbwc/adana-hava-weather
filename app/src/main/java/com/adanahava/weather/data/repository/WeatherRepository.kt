@@ -16,6 +16,8 @@ import com.adanahava.weather.domain.model.SavedLocation
 import com.adanahava.weather.domain.model.SourceStatus
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class WeatherRepository(
     private val mgmClient: MgmClient = MgmClient(),
@@ -28,6 +30,7 @@ class WeatherRepository(
     suspend fun loadHybridReport(location: SavedLocation): HybridMicroclimateReport = coroutineScope {
         val statuses = mutableListOf<SourceStatus>()
         val nowEpochSec = System.currentTimeMillis() / 1000L
+        val istanbulNow = ZonedDateTime.now(ZoneId.of("Europe/Istanbul"))
 
         val stationsDeferred = async {
             timed("MGM Stations") { mgmClient.fetchAdanaStations() }
@@ -84,10 +87,20 @@ class WeatherRepository(
         val mgmDailyDeferred = async {
             timed("MGM Daily") { mgmClient.fetchDailyForecast(dailyIstNo) }
         }
+        val mgmNormalsDeferred = async {
+            timed("MGM Normals") {
+                mgmClient.fetchNormals(
+                    merkezId = dailyIstNo,
+                    month = istanbulNow.monthValue,
+                    day = istanbulNow.dayOfMonth
+                )
+            }
+        }
 
         val (obsRes, obsStatus) = obsDeferred.await()
         val (mgmHourlyRes, mgmHourlyStatus) = mgmHourlyDeferred.await()
         val (mgmDailyRes, mgmDailyStatus) = mgmDailyDeferred.await()
+        val (mgmNormalsRes, mgmNormalsStatus) = mgmNormalsDeferred.await()
 
         val (openMeteoRes, openMeteoStatus) = openMeteoDeferred.await()
         val (aqiRes, aqiStatus) = aqiDeferred.await()
@@ -100,6 +113,7 @@ class WeatherRepository(
                 obsStatus,
                 mgmHourlyStatus,
                 mgmDailyStatus,
+                mgmNormalsStatus,
                 openMeteoStatus,
                 aqiStatus,
                 ensembleStatus,
@@ -111,6 +125,7 @@ class WeatherRepository(
         val observations = obsRes.getOrElse { emptyList() }
         val mgmHourly = mgmHourlyRes.getOrElse { emptyList() }
         val mgmDaily = mgmDailyRes.getOrElse { emptyList() }
+        val normals = mgmNormalsRes.getOrNull()
 
         val omBundle: OpenMeteoBundle? = openMeteoRes.getOrNull()
         val aqi = aqiRes.getOrNull()
@@ -185,6 +200,7 @@ class WeatherRepository(
             ensembleBand = ensemble,
             airQuality = aqi,
             aviationReports = aviation,
+            normals = normals,
             mgmBiasCorrectionC = consensusResult.mgmBiasCorrectionC,
             modelAgreementScore = consensusResult.modelAgreementScore,
             advisories = consensusResult.advisories,

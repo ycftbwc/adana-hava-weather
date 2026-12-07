@@ -1,6 +1,7 @@
 package com.adanahava.weather.data.remote
 
 import com.adanahava.weather.data.AdanaPresets
+import com.adanahava.weather.domain.model.ClimateNormals
 import com.adanahava.weather.domain.model.DailyForecast
 import com.adanahava.weather.domain.model.HourlyPoint
 import com.adanahava.weather.domain.model.MgmStationMeta
@@ -270,6 +271,37 @@ class MgmClient {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    suspend fun fetchNormals(merkezId: Int = 90101, month: Int, day: Int): ClimateNormals? {
+        val candidates = if (merkezId != 90101) listOf(merkezId, 90101) else listOf(90101)
+        for (id in candidates) {
+            try {
+                val raw = HttpClientProvider.getString(
+                    url = "https://servis.mgm.gov.tr/web/ucdegerler?merkezid=$id&ay=$month&gun=$day",
+                    headers = mgmHeaders
+                )
+                val root = HttpClientProvider.json.parseToJsonElement(raw)
+                val obj = when (root) {
+                    is JsonArray -> root.firstOrNull()?.asObjectOrNull()
+                    is JsonObject -> root
+                    else -> null
+                } ?: continue
+
+                return ClimateNormals(
+                    month = month,
+                    day = day,
+                    meanMaxC = obj.doubleOrNull("maxOrt"),
+                    meanMinC = obj.doubleOrNull("minOrt"),
+                    meanC = obj.doubleOrNull("ort"),
+                    recordMaxC = obj.doubleOrNull("max"),
+                    recordMinC = obj.doubleOrNull("min")
+                )
+            } catch (_: Exception) {
+                // Try fallback provincial station 90101
+            }
+        }
+        return null
     }
 
     private fun computeMagnusDewPoint(tempC: Double?, humidityPct: Double?): Double? {

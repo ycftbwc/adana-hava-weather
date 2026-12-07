@@ -12,7 +12,7 @@ Between flat central Seyhan (20 m) and elevated, dam-adjacent Çukurova (165 m) 
   - 14-day daily + 48h/14d hourly forecasts, CAPE / Lifted Index / CIN convective storm indices, freezing level, 80 m & 120 m wind shear, low/mid/high cloud layers, shortwave/direct/diffuse solar radiation, ET₀ evapotranspiration, soil temperature & moisture, and VPD.
   - **Air Quality & Saharan Dust Monitor**: European & US AQI, PM2.5, PM10, Saharan/Syrian dust ($\mu\text{g/m}^3$), O₃, NO₂, SO₂, CO, NH₃, UV index, and Çukurova pollen levels (olive, grass, birch, alder, mugwort, ragweed).
   - **Live Aviation METAR & TAF**: Decoded & raw reports for **LTAF (Adana Şakirpaşa)** and **LTAG (İncirlik)**.
-  - **Adana Basin Station Matrix**: Side-by-side live comparison of all Adana MGM stations with tap-to-inspect microclimate blending.
+  - **Adana Basin Station Matrix**: Side-by-side live comparison of all Adana MGM stations with tap-to-inspect microclimate blending, plus **MGM Climate Normals** (historical daily average and record high/low temperatures).
 - **BYOK Gemini Weather AI Agent**: Bring your own Gemini API key (`aistudio.google.com`, default model `gemini-3.5-flash-lite`, stored locally on-device) to ask Adana-specific weather questions, compare model disagreements, and get forecast reasoning backed by all live stations and NWP feeds.
 
 ## Building APKs

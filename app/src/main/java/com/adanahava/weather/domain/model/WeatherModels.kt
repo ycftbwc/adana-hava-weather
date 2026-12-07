@@ -253,6 +253,16 @@ data class AviationReport(
     val cloudsSummary: String?
 )
 
+data class ClimateNormals(
+    val month: Int,
+    val day: Int,
+    val meanMaxC: Double?,
+    val meanMinC: Double?,
+    val meanC: Double?,
+    val recordMaxC: Double?,
+    val recordMinC: Double?
+)
+
 data class SourceStatus(
     val name: String,
     val ok: Boolean,
@@ -282,6 +292,7 @@ data class HybridMicroclimateReport(
     val ensembleBand: List<EnsemblePoint>,
     val airQuality: AirQualitySnapshot?,
     val aviationReports: List<AviationReport>,
+    val normals: ClimateNormals?,
     val mgmBiasCorrectionC: Double,
     val modelAgreementScore: Int,
     val advisories: List<MicroclimateAdvisory>,
