@@ -6,15 +6,20 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -42,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,10 +126,10 @@ fun AirAviationScreen(
             )
         }
 
-        // 4. Hourly Air Quality & Dust trend strip (next 24h)
+        // 4. Hourly Air Quality & Dust trend strip (up to 72h)
         item {
             HourlyAirTrendCard(
-                hourlyPoints = report.airQuality?.hourlyPoints.orEmpty().take(24),
+                hourlyPoints = report.airQuality?.hourlyPoints.orEmpty().take(72),
                 lang = lang
             )
         }
@@ -146,11 +152,13 @@ fun AirAviationScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AirQualityHeroSection(
     airQuality: AirQualitySnapshot?,
     lang: AppLanguage
 ) {
+    val isLargeFont = LocalDensity.current.fontScale > 1.45f
     val euAqi = airQuality?.europeanAqi
     val usAqi = airQuality?.usAqi
     val dust = airQuality?.dustUgM3
@@ -190,24 +198,52 @@ private fun AirQualityHeroSection(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AqiGaugeBox(
-                        title = WeatherFormatting.tr("European AQI", "Avrupa AQI", lang),
-                        value = euAqi?.toString() ?: "--",
-                        category = euLabel,
-                        accent = euColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AqiGaugeBox(
-                        title = WeatherFormatting.tr("US AQI", "ABD AQI", lang),
-                        value = usAqi?.toString() ?: "--",
-                        category = usLabel,
-                        accent = usColor,
-                        modifier = Modifier.weight(1f)
-                    )
+                if (isLargeFont) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AqiGaugeBox(
+                            title = WeatherFormatting.tr("European AQI", "Avrupa AQI", lang),
+                            value = euAqi?.toString() ?: "--",
+                            category = euLabel,
+                            accent = euColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        AqiGaugeBox(
+                            title = WeatherFormatting.tr("US AQI", "ABD AQI", lang),
+                            value = usAqi?.toString() ?: "--",
+                            category = usLabel,
+                            accent = usColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AqiGaugeBox(
+                            title = WeatherFormatting.tr("European AQI", "Avrupa AQI", lang),
+                            value = euAqi?.toString() ?: "--",
+                            category = euLabel,
+                            accent = euColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        AqiGaugeBox(
+                            title = WeatherFormatting.tr("US AQI", "ABD AQI", lang),
+                            value = usAqi?.toString() ?: "--",
+                            category = usLabel,
+                            accent = usColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
                 }
             }
         }
@@ -221,59 +257,123 @@ private fun AirQualityHeroSection(
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.dp, dustColor.copy(alpha = 0.5f))
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
+            if (isLargeFont) {
+                Column(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(dustColor.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Grain,
-                        contentDescription = null,
-                        tint = dustColor
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = WeatherFormatting.tr(
-                            "Saharan / Syrian Dust Transport",
-                            "Sahra / Suriye Toz Taşınımı",
-                            lang
-                        ),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(dustColor.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Grain,
+                                contentDescription = null,
+                                tint = dustColor
+                            )
+                        }
+                        Text(
+                            text = WeatherFormatting.tr(
+                                "Saharan / Syrian Dust Transport",
+                                "Sahra / Suriye Toz Taşınımı",
+                                lang
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     Text(
                         text = dustDesc,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = dust?.let { "${it.roundToInt()} µg/m³" } ?: "--",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = dustColor
-                    )
-                    Surface(
-                        color = dustColor.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = dustStatus,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = dustColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            text = dust?.let { "${it.roundToInt()} µg/m³" } ?: "--",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = dustColor
                         )
+                        Surface(
+                            color = dustColor.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = dustStatus,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = dustColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(dustColor.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Grain,
+                            contentDescription = null,
+                            tint = dustColor
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = WeatherFormatting.tr(
+                                "Saharan / Syrian Dust Transport",
+                                "Sahra / Suriye Toz Taşınımı",
+                                lang
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = dustDesc,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = dust?.let { "${it.roundToInt()} µg/m³" } ?: "--",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = dustColor
+                        )
+                        Surface(
+                            color = dustColor.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = dustStatus,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = dustColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -332,6 +432,8 @@ private fun ParticulateGasGridCard(
     airQuality: AirQualitySnapshot?,
     lang: AppLanguage
 ) {
+    val isLargeFont = LocalDensity.current.fontScale > 1.45f
+    val columns = if (isLargeFont) 1 else 2
     val items = listOf(
         Triple("PM2.5", formatPollutant(airQuality?.pm25, "µg/m³"), SeyhanCyan),
         Triple("PM10", formatPollutant(airQuality?.pm10, "µg/m³"), CukurovaAmber),
@@ -368,14 +470,18 @@ private fun ParticulateGasGridCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            items.chunked(2).forEach { rowItems ->
+            items.chunked(columns).forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     rowItems.forEach { (label, value, color) ->
                         Surface(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -403,6 +509,7 @@ private fun ParticulateGasGridCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PollenAllergyCard(
     airQuality: AirQualitySnapshot?,
@@ -457,9 +564,10 @@ private fun PollenAllergyCard(
                     else -> MintEmerald
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = name,
@@ -494,6 +602,7 @@ private fun HourlyAirTrendCard(
     hourlyPoints: List<HourlyAirPoint>,
     lang: AppLanguage
 ) {
+    val hoursLabel = if (hourlyPoints.isNotEmpty()) hourlyPoints.size else 72
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(20.dp),
@@ -516,8 +625,8 @@ private fun HourlyAirTrendCard(
                 )
                 Text(
                     text = WeatherFormatting.tr(
-                        "24h Air Quality & Dust Trend",
-                        "24 Saatlik Hava Kalitesi ve Toz Trendi",
+                        "${hoursLabel}h Air Quality & Dust Trend",
+                        "$hoursLabel Saatlik Hava Kalitesi ve Toz Trendi",
                         lang
                     ),
                     style = MaterialTheme.typography.titleLarge,
@@ -549,6 +658,7 @@ private fun HourlyAirTrendCard(
                             else -> MintEmerald
                         }
                         Surface(
+                            modifier = Modifier.widthIn(min = 84.dp),
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
@@ -558,6 +668,12 @@ private fun HourlyAirTrendCard(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                Text(
+                                    text = WeatherFormatting.formatShortDayTag(pt.epochSeconds, lang),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SeyhanCyan,
+                                    fontWeight = FontWeight.Medium
+                                )
                                 Text(
                                     text = WeatherFormatting.formatHour(pt.epochSeconds),
                                     style = MaterialTheme.typography.labelMedium,
@@ -644,6 +760,8 @@ private fun AviationStationCard(
     report: AviationReport,
     settings: UserSettings
 ) {
+    val isLargeFont = LocalDensity.current.fontScale > 1.45f
+    val columns = if (isLargeFont) 1 else 2
     val lang = settings.language
     val flightCat = report.flightCategory?.uppercase(Locale.US) ?: "UNK"
     val catColor = when (flightCat) {
@@ -665,6 +783,15 @@ private fun AviationStationCard(
         }
     }
 
+    val decodedMetrics = listOf(
+        WeatherFormatting.tr("Wind", "Rüzgar", lang) to windText,
+        WeatherFormatting.tr("Temp / Dew", "Sıcaklık / Çiy", lang) to
+            "${WeatherFormatting.formatTempShort(report.tempC, settings.tempUnit)} / ${WeatherFormatting.formatTempShort(report.dewPointC, settings.tempUnit)}",
+        WeatherFormatting.tr("Altimeter", "Altimetre", lang) to
+            (report.altimeterHpa?.let { "${it.roundToInt()} hPa" } ?: "--"),
+        WeatherFormatting.tr("Visibility", "Görüş", lang) to (report.visibilityStr ?: "--")
+    )
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(20.dp),
@@ -676,12 +803,11 @@ private fun AviationStationCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            if (isLargeFont) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = "${report.icao} · ${report.stationName}",
                         style = MaterialTheme.typography.titleMedium,
@@ -693,53 +819,74 @@ private fun AviationStationCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Surface(
+                        color = catColor.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, catColor.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = flightCat,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = catColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
-                Surface(
-                    color = catColor.copy(alpha = 0.18f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, catColor.copy(alpha = 0.6f))
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = flightCat,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = catColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${report.icao} · ${report.stationName}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = report.observedIso,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        color = catColor.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, catColor.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = flightCat,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = catColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
             // Decoded metrics grid
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DecodedAvCell(
-                    label = WeatherFormatting.tr("Wind", "Rüzgar", lang),
-                    value = windText,
-                    modifier = Modifier.weight(1f)
-                )
-                DecodedAvCell(
-                    label = WeatherFormatting.tr("Temp / Dew", "Sıcaklık / Çiy", lang),
-                    value = "${WeatherFormatting.formatTempShort(report.tempC, settings.tempUnit)} / ${WeatherFormatting.formatTempShort(report.dewPointC, settings.tempUnit)}",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DecodedAvCell(
-                    label = WeatherFormatting.tr("Altimeter", "Altimetre", lang),
-                    value = report.altimeterHpa?.let { "${it.roundToInt()} hPa" } ?: "--",
-                    modifier = Modifier.weight(1f)
-                )
-                DecodedAvCell(
-                    label = WeatherFormatting.tr("Visibility", "Görüş", lang),
-                    value = report.visibilityStr ?: "--",
-                    modifier = Modifier.weight(1f)
-                )
+            decodedMetrics.chunked(columns).forEach { rowMetrics ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowMetrics.forEach { (label, value) ->
+                        DecodedAvCell(
+                            label = label,
+                            value = value,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                }
             }
 
             DecodedAvCell(
@@ -838,6 +985,7 @@ private fun SourceHealthDiagnosticsCard(
     statuses: List<SourceStatus>,
     lang: AppLanguage
 ) {
+    val isLargeFont = LocalDensity.current.fontScale > 1.45f
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(20.dp),
@@ -871,46 +1019,85 @@ private fun SourceHealthDiagnosticsCard(
                 )
             } else {
                 statuses.forEachIndexed { index, status ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = if (status.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = if (status.ok) MintEmerald else CoralAlert,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (status.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (status.ok) MintEmerald else CoralAlert,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Text(
                                     text = status.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                if (status.detail.isNotBlank()) {
+                            }
+                            if (status.detail.isNotBlank()) {
+                                Text(
+                                    text = status.detail,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "${status.latencyMs} ms",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (status.ok) MintEmerald else CoralAlert
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (status.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (status.ok) MintEmerald else CoralAlert,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
                                     Text(
-                                        text = status.detail,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = status.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
+                                    if (status.detail.isNotBlank()) {
+                                        Text(
+                                            text = status.detail,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${status.latencyMs} ms",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (status.ok) MintEmerald else CoralAlert
+                            )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${status.latencyMs} ms",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (status.ok) MintEmerald else CoralAlert
-                        )
                     }
                     if (index < statuses.lastIndex) {
                         HorizontalDivider(

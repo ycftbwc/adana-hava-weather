@@ -66,6 +66,23 @@ object WeatherFormatting {
             .format(DateTimeFormatter.ofPattern("HH:mm"))
     }
 
+    fun formatShortDayTag(epochSeconds: Long, language: AppLanguage): String {
+        val targetDate = Instant.ofEpochSecond(epochSeconds).atZone(istanbulZone).toLocalDate()
+        val today = LocalDate.now(istanbulZone)
+        return when (targetDate) {
+            today -> if (language == AppLanguage.TR) "Bugün" else "Today"
+            today.plusDays(1) -> if (language == AppLanguage.TR) "Yarın" else "Tomorrow"
+            else -> {
+                val locale = if (language == AppLanguage.TR) Locale("tr", "TR") else Locale.ENGLISH
+                targetDate.format(DateTimeFormatter.ofPattern("EEE dd", locale))
+            }
+        }
+    }
+
+    fun formatDayAndHour(epochSeconds: Long, language: AppLanguage): String {
+        return "${formatShortDayTag(epochSeconds, language)} ${formatHour(epochSeconds)}"
+    }
+
     fun formatDayLabel(dateIso: String, language: AppLanguage): String {
         return runCatching {
             val d = LocalDate.parse(dateIso.take(10))

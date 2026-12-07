@@ -319,11 +319,14 @@ object HybridMicroclimateEngine {
         targetElevationM: Int,
         nowEpochSec: Long
     ): ConsensusResult {
-        val baseSeries = perModelSeries[ForecastSource.CONSENSUS]?.points
+        val rawBaseSeries = perModelSeries[ForecastSource.CONSENSUS]?.points
             ?.takeIf { it.isNotEmpty() }
             ?: perModelSeries[ForecastSource.ECMWF_IFS]?.points
             ?: perModelSeries.values.firstOrNull { it.points.isNotEmpty() }?.points
             ?: emptyList()
+
+        val futureBase = rawBaseSeries.filter { it.epochSeconds >= nowEpochSec - 3600L }
+        val baseSeries = if (futureBase.isNotEmpty()) futureBase else rawBaseSeries
 
         val rawModelCurrentTemp = findNearestPoint(baseSeries, nowEpochSec)?.tempC
             ?: baseSeries.firstOrNull()?.tempC

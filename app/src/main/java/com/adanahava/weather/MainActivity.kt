@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,8 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -170,7 +173,7 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = state.activeLocation.name,
@@ -190,7 +193,8 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
                                 text = "${state.activeLocation.district} · ${state.report?.resolvedElevationM ?: state.activeLocation.elevationMeters}m",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -210,37 +214,79 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Rounded.WbSunny, contentDescription = null) },
-                    label = { Text(tr("Today", "Bugün", lang), maxLines = 1) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Rounded.ShowChart, contentDescription = null) },
-                    label = { Text(tr("Models", "Modeller", lang), maxLines = 1) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Rounded.CellTower, contentDescription = null) },
-                    label = { Text(tr("Stations", "İstasyonlar", lang), maxLines = 1) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Rounded.Air, contentDescription = null) },
-                    label = { Text(tr("Air/Met", "Hava/MET", lang), maxLines = 1) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 4,
-                    onClick = { selectedTab = 4 },
-                    icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
-                    label = { Text(tr("AI Agent", "Yapay Zeka", lang), maxLines = 1) }
-                )
+            val density = LocalDensity.current
+            val cappedNavDensity = Density(
+                density = density.density,
+                fontScale = density.fontScale.coerceAtMost(1.2f)
+            )
+            CompositionLocalProvider(LocalDensity provides cappedNavDensity) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Rounded.WbSunny, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = tr("Today", "Bugün", lang),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Rounded.ShowChart, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = tr("Models", "Modeller", lang),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Rounded.CellTower, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = tr("Stations", "İstasyon", lang),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        icon = { Icon(Icons.Rounded.Air, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = tr("Air/Met", "Hava/MET", lang),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 4,
+                        onClick = { selectedTab = 4 },
+                        icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = tr("AI", "Yapay Zeka", lang),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
             }
         }
     ) { innerPadding ->

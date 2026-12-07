@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -38,11 +41,13 @@ import com.adanahava.weather.domain.model.MgmStationObservation
 import com.adanahava.weather.domain.model.UserSettings
 import com.adanahava.weather.ui.components.WeatherFormatting
 import com.adanahava.weather.ui.theme.CukurovaAmber
-import com.adanahava.weather.ui.theme.MintEmerald
 import com.adanahava.weather.ui.theme.SeyhanCyan
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RadarStationsScreen(
     report: HybridMicroclimateReport?,
@@ -90,10 +95,11 @@ fun RadarStationsScreen(
         }
 
         item {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = WeatherFormatting.tr(
@@ -154,6 +160,7 @@ fun RadarStationsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StationMatrixCard(
     station: MgmStationObservation,
@@ -206,17 +213,20 @@ private fun StationMatrixCard(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
                                 text = station.districtName,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (isCoreTriangle) {
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = CukurovaAmber.copy(alpha = 0.2f)
@@ -240,6 +250,8 @@ private fun StationMatrixCard(
                     }
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = WeatherFormatting.formatTemp(station.tempC, settings.tempUnit, decimals = 1),
@@ -261,9 +273,12 @@ private fun StationMatrixCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
-            Row(
+            val observedTime = formatObservedTimeIstanbul(station.observedAtIso)
+
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MetricCell(
                     label = WeatherFormatting.tr("Humidity", "Nem", lang),
@@ -277,12 +292,6 @@ private fun StationMatrixCard(
                     label = WeatherFormatting.tr("Wind", "Rüzgar", lang),
                     value = "${WeatherFormatting.formatWind(station.windSpeedKmh, settings.windUnit)} ${WeatherFormatting.compassDir(station.windDirDeg)}"
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
                 MetricCell(
                     label = WeatherFormatting.tr("Pressure", "Basınç", lang),
                     value = station.pressureMslHpa?.let { "${it.roundToInt()} hPa" }
@@ -295,7 +304,7 @@ private fun StationMatrixCard(
                 )
                 MetricCell(
                     label = WeatherFormatting.tr("Hadise / Time", "Hadise / Saat", lang),
-                    value = "${station.hadiseCode ?: "--"} • ${station.observedAtIso.takeLast(8).take(5)}"
+                    value = "${station.hadiseCode ?: "--"} • $observedTime"
                 )
             }
         }
@@ -305,9 +314,10 @@ private fun StationMatrixCard(
 @Composable
 private fun MetricCell(
     label: String,
-    value: String
+    value: String,
+    modifier: Modifier = Modifier
 ) {
-    Column {
+    Column(modifier = modifier.widthIn(min = 90.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
@@ -319,6 +329,18 @@ private fun MetricCell(
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+private fun formatObservedTimeIstanbul(observedAtIso: String): String {
+    val trimmed = observedAtIso.trim()
+    if (trimmed.isEmpty()) return "--:--"
+    return runCatching {
+        WeatherFormatting.formatHour(Instant.parse(trimmed).epochSecond)
+    }.recoverCatching {
+        WeatherFormatting.formatHour(OffsetDateTime.parse(trimmed).toEpochSecond())
+    }.getOrElse {
+        trimmed.takeLast(8).take(5).ifBlank { "--:--" }
     }
 }
 

@@ -7,10 +7,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +64,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -80,6 +84,7 @@ private fun sourceColor(source: ForecastSource): Color = when (source) {
     ForecastSource.METEO_FRANCE -> Color(0xFF60A5FA)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiModelTempChart(
     consensus: List<HourlyPoint>,
@@ -87,12 +92,15 @@ fun MultiModelTempChart(
     visibleSources: Set<ForecastSource>,
     ensemble: List<EnsemblePoint>,
     tempUnit: TempUnit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    language: AppLanguage = AppLanguage.EN,
+    maxHours: Int = 72
 ) {
-    val points48 = remember(consensus) { consensus.take(48) }
-    var selectedIndex by remember(points48) { mutableStateOf<Int?>(null) }
+    val pointsShown = remember(consensus, maxHours) { consensus.take(maxHours) }
+    val horizonHours = if (pointsShown.isNotEmpty()) pointsShown.size else maxHours
+    var selectedIndex by remember(pointsShown) { mutableStateOf<Int?>(null) }
 
-    val modelSeries48 = remember(perModel, visibleSources, points48) {
+    val modelSeries = remember(perModel, visibleSources, pointsShown) {
         val sourcesToShow = listOf(
             ForecastSource.ECMWF_IFS,
             ForecastSource.DWD_ICON,
@@ -103,24 +111,30 @@ fun MultiModelTempChart(
 
         sourcesToShow.mapNotNull { src ->
             val series = perModel[src] ?: return@mapNotNull null
-            val byEpoch = series.points.associateBy { it.epochSeconds }
-            val aligned = points48.map { pt -> byEpoch[pt.epochSeconds]?.tempC }
+            val aligned = pointsShown.map { pt ->
+                val nearest = series.points.minByOrNull { abs(it.epochSeconds - pt.epochSeconds) }
+                if (nearest != null && abs(nearest.epochSeconds - pt.epochSeconds) <= 1800L) {
+                    nearest.tempC
+                } else {
+                    null
+                }
+            }
             if (aligned.any { it != null }) src to aligned else null
         }
     }
 
     val ensembleByEpoch = remember(ensemble) { ensemble.associateBy { it.epochSeconds } }
 
-    val allTempsC = remember(points48, modelSeries48, ensembleByEpoch) {
+    val allTempsC = remember(pointsShown, modelSeries, ensembleByEpoch) {
         buildList {
-            points48.forEach { pt ->
+            pointsShown.forEach { pt ->
                 pt.tempC?.let { add(it) }
                 ensembleByEpoch[pt.epochSeconds]?.let {
                     add(it.tempP10)
                     add(it.tempP90)
                 }
             }
-            modelSeries48.forEach { (_, list) ->
+            modelSeries.forEach { (_, list) ->
                 list.forEach { t -> t?.let { add(it) } }
             }
         }
@@ -132,13 +146,17 @@ fun MultiModelTempChart(
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "48h Multi-Model Temperature",
+                    text = WeatherFormatting.tr(
+                        "${horizonHours}h Multi-Model Temperature",
+                        "${horizonHours}s Çoklu Model Sıcaklık",
+                        language
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -155,7 +173,7 @@ fun MultiModelTempChart(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            val selectedPt = selectedIndex?.let { idx -> points48.getOrNull(idx) }
+            val selectedPt = selectedIndex?.let { idx -> pointsShown.getOrNull(idx) }
             if (selectedPt != null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -163,18 +181,19 @@ fun MultiModelTempChart(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = WeatherFormatting.formatHour(selectedPt.epochSeconds),
+                                text = WeatherFormatting.formatDayAndHour(selectedPt.epochSeconds, language),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = SeyhanCyan
                             )
                             Text(
-                                text = "Consensus: ${WeatherFormatting.formatTemp(selectedPt.tempC, tempUnit)}",
+                                text = "${WeatherFormatting.tr("Consensus", "Konsensüs", language)}: ${WeatherFormatting.formatTemp(selectedPt.tempC, tempUnit)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -193,7 +212,7 @@ fun MultiModelTempChart(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            if (points48.isEmpty() || allTempsC.isEmpty()) {
+            if (pointsShown.isEmpty() || allTempsC.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -201,7 +220,7 @@ fun MultiModelTempChart(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No temperature data",
+                        text = WeatherFormatting.tr("No temperature data", "Sıcaklık verisi yok", language),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -216,21 +235,21 @@ fun MultiModelTempChart(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
-                        .pointerInput(points48) {
+                        .pointerInput(pointsShown) {
                             detectTapGestures { offset ->
-                                if (points48.size > 1) {
+                                if (pointsShown.size > 1) {
                                     val ratio = (offset.x / size.width).coerceIn(0f, 1f)
-                                    selectedIndex = (ratio * (points48.size - 1)).roundToInt()
+                                    selectedIndex = (ratio * (pointsShown.size - 1)).roundToInt()
                                 }
                             }
                         }
-                        .pointerInput(points48) {
+                        .pointerInput(pointsShown) {
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { change, _ ->
                                     change.consume()
-                                    if (points48.size > 1) {
+                                    if (pointsShown.size > 1) {
                                         val ratio = (change.position.x / size.width).coerceIn(0f, 1f)
-                                        selectedIndex = (ratio * (points48.size - 1)).roundToInt()
+                                        selectedIndex = (ratio * (pointsShown.size - 1)).roundToInt()
                                     }
                                 },
                                 onDragEnd = { },
@@ -245,7 +264,7 @@ fun MultiModelTempChart(
                     val plotH = h - padTop - padBottom
 
                     fun xFor(index: Int): Float =
-                        if (points48.size <= 1) 0f else (index.toFloat() / (points48.size - 1)) * w
+                        if (pointsShown.size <= 1) 0f else (index.toFloat() / (pointsShown.size - 1)) * w
 
                     fun yFor(tempC: Double): Float {
                         val norm = ((tempC - minC) / rangeC).toFloat().coerceIn(0f, 1f)
@@ -266,7 +285,7 @@ fun MultiModelTempChart(
                     // Ensemble P10-P90 ribbon
                     val upperPoints = mutableListOf<Offset>()
                     val lowerPoints = mutableListOf<Offset>()
-                    points48.forEachIndexed { idx, pt ->
+                    pointsShown.forEachIndexed { idx, pt ->
                         val ens = ensembleByEpoch[pt.epochSeconds]
                         if (ens != null) {
                             val x = xFor(idx)
@@ -293,7 +312,7 @@ fun MultiModelTempChart(
 
                     // Overlaid model lines (dashed/thin)
                     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                    modelSeries48.forEach { (source, temps) ->
+                    modelSeries.forEach { (source, temps) ->
                         val path = Path()
                         var started = false
                         temps.forEachIndexed { idx, t ->
@@ -325,7 +344,7 @@ fun MultiModelTempChart(
                     // Bold Consensus line
                     val consensusPath = Path()
                     var cStarted = false
-                    points48.forEachIndexed { idx, pt ->
+                    pointsShown.forEachIndexed { idx, pt ->
                         val t = pt.tempC
                         if (t != null) {
                             val x = xFor(idx)
@@ -352,7 +371,7 @@ fun MultiModelTempChart(
 
                     // Scrubbing cursor
                     selectedIndex?.let { idx ->
-                        val pt = points48.getOrNull(idx)
+                        val pt = pointsShown.getOrNull(idx)
                         if (pt != null) {
                             val x = xFor(idx)
                             drawLine(
@@ -381,16 +400,17 @@ fun MultiModelTempChart(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Time axis labels
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val labelIndices = listOf(0, points48.size / 3, (points48.size * 2) / 3, points48.lastIndex)
+                    val labelIndices = listOf(0, pointsShown.size / 2, pointsShown.lastIndex)
                         .distinct()
-                        .filter { it in points48.indices }
+                        .filter { it in pointsShown.indices }
                     labelIndices.forEach { idx ->
                         Text(
-                            text = WeatherFormatting.formatHour(points48[idx].epochSeconds),
+                            text = WeatherFormatting.formatDayAndHour(pointsShown[idx].epochSeconds, language),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -400,13 +420,13 @@ fun MultiModelTempChart(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Compact legend
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LegendDot("Consensus", SeyhanCyan)
-                    modelSeries48.take(4).forEach { (src, _) ->
+                    LegendDot(WeatherFormatting.tr("Consensus", "Konsensüs", language), SeyhanCyan)
+                    modelSeries.forEach { (src, _) ->
                         LegendDot(src.shortLabel, sourceColor(src))
                     }
                 }
@@ -433,14 +453,18 @@ private fun LegendDot(label: String, color: Color) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PrecipAndProbChart(
     hours: List<HourlyPoint>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    language: AppLanguage = AppLanguage.EN,
+    maxHours: Int = 72
 ) {
-    val points36 = remember(hours) { hours.take(36) }
-    val maxMm = remember(points36) {
-        max(5.0, points36.maxOfOrNull { it.precipMm ?: 0.0 } ?: 5.0)
+    val pointsShown = remember(hours, maxHours) { hours.take(maxHours) }
+    val horizonHours = if (pointsShown.isNotEmpty()) pointsShown.size else maxHours
+    val maxMm = remember(pointsShown) {
+        max(5.0, pointsShown.maxOfOrNull { it.precipMm ?: 0.0 } ?: 5.0)
     }
 
     Card(
@@ -449,17 +473,24 @@ fun PrecipAndProbChart(
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "36h Precipitation & Probability",
+                    text = WeatherFormatting.tr(
+                        "${horizonHours}h Precipitation & Probability",
+                        "${horizonHours}s Yağış & Olasılık",
+                        language
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     LegendDot("mm", SeyhanCyan)
                     LegendDot("%", CukurovaAmber)
                 }
@@ -467,7 +498,7 @@ fun PrecipAndProbChart(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (points36.isEmpty()) {
+            if (pointsShown.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -475,7 +506,7 @@ fun PrecipAndProbChart(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No precipitation data",
+                        text = WeatherFormatting.tr("No precipitation data", "Yağış verisi yok", language),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -489,7 +520,7 @@ fun PrecipAndProbChart(
                 ) {
                     val w = size.width
                     val h = size.height
-                    val barSlot = w / points36.size
+                    val barSlot = w / pointsShown.size
                     val barW = max(3f, barSlot * 0.58f)
 
                     for (i in 0..2) {
@@ -498,7 +529,7 @@ fun PrecipAndProbChart(
                     }
 
                     // Precip mm bars
-                    points36.forEachIndexed { idx, pt ->
+                    pointsShown.forEachIndexed { idx, pt ->
                         val mm = (pt.precipMm ?: 0.0).coerceAtLeast(0.0)
                         val barH = ((mm / maxMm).toFloat() * h).coerceIn(0f, h)
                         if (barH > 0f) {
@@ -515,7 +546,7 @@ fun PrecipAndProbChart(
                     // Probability curve (0..100%)
                     val probPath = Path()
                     var started = false
-                    points36.forEachIndexed { idx, pt ->
+                    pointsShown.forEachIndexed { idx, pt ->
                         val prob = pt.precipProbPct
                         if (prob != null) {
                             val x = idx * barSlot + barSlot / 2f
@@ -538,16 +569,17 @@ fun PrecipAndProbChart(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val labelIndices = listOf(0, points36.size / 2, points36.lastIndex)
+                    val labelIndices = listOf(0, pointsShown.size / 2, pointsShown.lastIndex)
                         .distinct()
-                        .filter { it in points36.indices }
+                        .filter { it in pointsShown.indices }
                     labelIndices.forEach { idx ->
                         Text(
-                            text = WeatherFormatting.formatHour(points36[idx].epochSeconds),
+                            text = WeatherFormatting.formatDayAndHour(pointsShown[idx].epochSeconds, language),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -558,17 +590,21 @@ fun PrecipAndProbChart(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WindAndGustChart(
     hours: List<HourlyPoint>,
     windUnit: WindUnit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    language: AppLanguage = AppLanguage.EN,
+    maxHours: Int = 72
 ) {
-    val points36 = remember(hours) { hours.take(36) }
-    val maxWind = remember(points36) {
+    val pointsShown = remember(hours, maxHours) { hours.take(maxHours) }
+    val horizonHours = if (pointsShown.isNotEmpty()) pointsShown.size else maxHours
+    val maxWind = remember(pointsShown) {
         max(
             20.0,
-            points36.maxOfOrNull { max(it.windSpeedKmh ?: 0.0, it.windGustsKmh ?: 0.0) } ?: 20.0
+            pointsShown.maxOfOrNull { max(it.windSpeedKmh ?: 0.0, it.windGustsKmh ?: 0.0) } ?: 20.0
         )
     }
 
@@ -578,25 +614,32 @@ fun WindAndGustChart(
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Wind & Gusts",
+                    text = WeatherFormatting.tr(
+                        "${horizonHours}h Wind & Gusts",
+                        "${horizonHours}s Rüzgar & Hamle",
+                        language
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LegendDot("Wind", MintEmerald)
-                    LegendDot("Gusts", CitrusOrange)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    LegendDot(WeatherFormatting.tr("Wind", "Rüzgar", language), MintEmerald)
+                    LegendDot(WeatherFormatting.tr("Gusts", "Hamle", language), CitrusOrange)
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (points36.isEmpty()) {
+            if (pointsShown.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -604,7 +647,7 @@ fun WindAndGustChart(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No wind data",
+                        text = WeatherFormatting.tr("No wind data", "Rüzgar verisi yok", language),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -627,7 +670,7 @@ fun WindAndGustChart(
                     }
 
                     fun xFor(idx: Int): Float =
-                        if (points36.size <= 1) 0f else (idx.toFloat() / (points36.size - 1)) * w
+                        if (pointsShown.size <= 1) 0f else (idx.toFloat() / (pointsShown.size - 1)) * w
 
                     fun yFor(kmh: Double): Float =
                         plotH * (1f - (kmh / maxWind).toFloat().coerceIn(0f, 1f))
@@ -635,7 +678,7 @@ fun WindAndGustChart(
                     // Gusts curve
                     val gustPath = Path()
                     var gStarted = false
-                    points36.forEachIndexed { idx, pt ->
+                    pointsShown.forEachIndexed { idx, pt ->
                         pt.windGustsKmh?.let { g ->
                             val x = xFor(idx)
                             val y = yFor(g)
@@ -663,7 +706,7 @@ fun WindAndGustChart(
                     // Wind speed curve
                     val windPath = Path()
                     var wStarted = false
-                    points36.forEachIndexed { idx, pt ->
+                    pointsShown.forEachIndexed { idx, pt ->
                         pt.windSpeedKmh?.let { ws ->
                             val x = xFor(idx)
                             val y = yFor(ws)
@@ -684,9 +727,9 @@ fun WindAndGustChart(
                     }
 
                     // Directional arrows along bottom strip
-                    val step = max(1, points36.size / 9)
-                    for (idx in points36.indices step step) {
-                        val dir = points36[idx].windDirDeg ?: continue
+                    val step = max(1, pointsShown.size / 9)
+                    for (idx in pointsShown.indices step step) {
+                        val dir = pointsShown[idx].windDirDeg ?: continue
                         drawWindArrow(
                             center = Offset(xFor(idx), h - 10f),
                             deg = dir,
@@ -696,23 +739,24 @@ fun WindAndGustChart(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
-                val peakGust = points36.maxOfOrNull { it.windGustsKmh ?: 0.0 }
-                Row(
+                val peakGust = pointsShown.maxOfOrNull { it.windGustsKmh ?: 0.0 }
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = WeatherFormatting.formatHour(points36.first().epochSeconds),
+                        text = WeatherFormatting.formatDayAndHour(pointsShown.first().epochSeconds, language),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Peak gust: ${WeatherFormatting.formatWind(peakGust, windUnit)}",
+                        text = "${WeatherFormatting.tr("Peak gust", "Maks hamle", language)}: ${WeatherFormatting.formatWind(peakGust, windUnit)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = CitrusOrange
                     )
                     Text(
-                        text = WeatherFormatting.formatHour(points36.last().epochSeconds),
+                        text = WeatherFormatting.formatDayAndHour(pointsShown.last().epochSeconds, language),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -746,6 +790,7 @@ private fun DrawScope.drawWindArrow(center: Offset, deg: Double, color: Color) {
     drawLine(color = color, start = tip, end = rightWing, strokeWidth = 2f, cap = StrokeCap.Round)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SunPathCard(
     sunriseIso: String?,
@@ -780,10 +825,10 @@ fun SunPathCard(
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = WeatherFormatting.tr("Sun & UV", "Güneş & UV", language),
@@ -810,11 +855,12 @@ fun SunPathCard(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(110.dp)
+                    .heightIn(min = 110.dp, max = 140.dp)
+                    .height(116.dp)
             ) {
                 val w = size.width
                 val h = size.height
-                val radius = min(w * 0.42f, h - 18f)
+                val radius = max(12f, min(w * 0.42f, h - 18f))
                 val center = Offset(w / 2f, h - 10f)
 
                 // Horizon line
@@ -865,9 +911,9 @@ fun SunPathCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.Top
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = WeatherFormatting.tr("Sunrise", "Gün Doğumu", language),
                         style = MaterialTheme.typography.labelMedium,
@@ -879,7 +925,11 @@ fun SunPathCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End
+                ) {
                     Text(
                         text = WeatherFormatting.tr("Sunset", "Gün Batımı", language),
                         style = MaterialTheme.typography.labelMedium,

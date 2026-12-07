@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,7 @@ import com.adanahava.weather.ui.theme.LavenderModel
 import com.adanahava.weather.ui.theme.MintEmerald
 import com.adanahava.weather.ui.theme.SeyhanCyan
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -128,14 +131,15 @@ fun ModelsHourlyScreen(
             )
         )
     }
+    var selectedHorizonHours by remember { mutableIntStateOf(72) }
     var selectedHourIndex by remember { mutableIntStateOf(0) }
     var tableExpanded by remember { mutableStateOf(false) }
 
-    val consensus24 = remember(report.consensusHourly) {
-        report.consensusHourly.take(24)
+    val consensusHorizon = remember(report.consensusHourly, selectedHorizonHours) {
+        report.consensusHourly.take(selectedHorizonHours)
     }
-    val safeSelectedIdx = selectedHourIndex.coerceIn(0, (consensus24.size - 1).coerceAtLeast(0))
-    val selectedPoint = consensus24.getOrNull(safeSelectedIdx)
+    val safeSelectedIdx = selectedHourIndex.coerceIn(0, (consensusHorizon.size - 1).coerceAtLeast(0))
+    val selectedPoint = consensusHorizon.getOrNull(safeSelectedIdx)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -163,35 +167,51 @@ fun ModelsHourlyScreen(
             )
         }
 
+        // 2b. Forecast Horizon FilterChips (24h, 48h, 72h, 120h)
+        item {
+            HorizonSelectorRow(
+                selectedHours = selectedHorizonHours,
+                onSelect = { hours ->
+                    selectedHorizonHours = hours
+                },
+                lang = lang
+            )
+        }
+
         // 3a. MultiModelTempChart
         item {
             MultiModelTempChart(
                 report = report,
                 activeModels = activeModels,
-                settings = settings
+                settings = settings,
+                maxHours = selectedHorizonHours,
+                language = lang
             )
         }
 
         // 3b. PrecipAndProbChart
         item {
             PrecipAndProbChart(
-                points = consensus24,
-                lang = lang
+                points = consensusHorizon,
+                maxHours = selectedHorizonHours,
+                language = lang
             )
         }
 
         // 3c. WindAndGustChart
         item {
             WindAndGustChart(
-                points = consensus24,
-                settings = settings
+                points = consensusHorizon,
+                settings = settings,
+                maxHours = selectedHorizonHours,
+                language = lang
             )
         }
 
         // 4. Pro Meteorological Parameters section
         item {
             ProMeteorologicalSection(
-                points = consensus24,
+                points = consensusHorizon,
                 selectedIndex = safeSelectedIdx,
                 selectedPoint = selectedPoint,
                 onSelectHour = { selectedHourIndex = it },
@@ -204,6 +224,7 @@ fun ModelsHourlyScreen(
             ModelComparisonTableCard(
                 report = report,
                 settings = settings,
+                maxHours = selectedHorizonHours,
                 expanded = tableExpanded,
                 onToggleExpand = { tableExpanded = !tableExpanded }
             )
@@ -234,12 +255,12 @@ private fun ModelAgreementBanner(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.widthIn(min = 180.dp)) {
                     Text(
                         text = WeatherFormatting.tr(
                             "Model Agreement & Bias Correction",
@@ -376,19 +397,70 @@ private fun ModelToggleChipsRow(
 }
 
 @Composable
+private fun HorizonSelectorRow(
+    selectedHours: Int,
+    onSelect: (Int) -> Unit,
+    lang: AppLanguage
+) {
+    val horizons = listOf(24, 48, 72, 120)
+    Column {
+        Text(
+            text = WeatherFormatting.tr("Forecast Horizon", "Tahmin Aralığı", lang),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            horizons.forEach { hours ->
+                val selected = hours == selectedHours
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelect(hours) },
+                    label = {
+                        Text(
+                            text = "${hours}h",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SeyhanCyan.copy(alpha = 0.18f),
+                        selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MultiModelTempChart(
     report: HybridMicroclimateReport,
     activeModels: Set<ForecastSource>,
-    settings: UserSettings
+    settings: UserSettings,
+    maxHours: Int,
+    language: AppLanguage
 ) {
-    val lang = settings.language
-    val seriesMap = remember(report, activeModels) {
+    val refPoints = remember(report.consensusHourly, maxHours) {
+        report.consensusHourly.take(maxHours)
+    }
+    val maxEpoch = refPoints.lastOrNull()?.epochSeconds
+    val seriesMap = remember(report, activeModels, maxHours, maxEpoch) {
         buildMap {
-            if (ForecastSource.CONSENSUS in activeModels && report.consensusHourly.isNotEmpty()) {
-                put(ForecastSource.CONSENSUS, report.consensusHourly.take(24))
+            if (ForecastSource.CONSENSUS in activeModels && refPoints.isNotEmpty()) {
+                put(ForecastSource.CONSENSUS, refPoints)
             }
             MODEL_ORDER.filter { it != ForecastSource.CONSENSUS && it in activeModels }.forEach { src ->
-                val pts = report.perModelHourly[src]?.points?.take(24)
+                val rawPts = report.perModelHourly[src]?.points
+                val pts = if (maxEpoch != null) {
+                    rawPts?.filter { it.epochSeconds <= maxEpoch }?.take(maxHours)
+                } else {
+                    rawPts?.take(maxHours)
+                }
                 if (!pts.isNullOrEmpty()) {
                     put(src, pts)
                 }
@@ -403,8 +475,6 @@ private fun MultiModelTempChart(
     val maxT = (allTemps.maxOrNull() ?: 30.0) + 1.0
     val rangeT = max(1.0, maxT - minT)
 
-    val refPoints = report.consensusHourly.take(24)
-
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(16.dp),
@@ -418,13 +488,15 @@ private fun MultiModelTempChart(
             ) {
                 Text(
                     text = WeatherFormatting.tr(
-                        "Multi-Model Temperature (24h)",
-                        "Çoklu Model Sıcaklık (24s)",
-                        lang
+                        "Multi-Model Temperature (${maxHours}h)",
+                        "Çoklu Model Sıcaklık (${maxHours}s)",
+                        language
                     ),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "${minT.roundToInt()}° .. ${maxT.roundToInt()}°",
                     style = MaterialTheme.typography.labelMedium,
@@ -485,7 +557,7 @@ private fun MultiModelTempChart(
 
             if (refPoints.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                ChartTimeAxis(points = refPoints)
+                ChartTimeAxis(points = refPoints, language = language)
             }
         }
     }
@@ -494,7 +566,8 @@ private fun MultiModelTempChart(
 @Composable
 private fun PrecipAndProbChart(
     points: List<HourlyPoint>,
-    lang: AppLanguage
+    maxHours: Int,
+    language: AppLanguage
 ) {
     val maxPrecip = max(2.0, points.mapNotNull { it.precipMm }.maxOrNull() ?: 2.0)
 
@@ -511,13 +584,15 @@ private fun PrecipAndProbChart(
             ) {
                 Text(
                     text = WeatherFormatting.tr(
-                        "Precipitation & Probability (24h)",
-                        "Yağış ve Olasılık (24s)",
-                        lang
+                        "Precipitation & Probability (${maxHours}h)",
+                        "Yağış ve Olasılık (${maxHours}s)",
+                        language
                     ),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LegendDot(color = SeyhanCyan, label = "mm")
                     LegendDot(color = LavenderModel, label = "%")
@@ -574,7 +649,7 @@ private fun PrecipAndProbChart(
 
             if (points.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                ChartTimeAxis(points = points)
+                ChartTimeAxis(points = points, language = language)
             }
         }
     }
@@ -583,9 +658,10 @@ private fun PrecipAndProbChart(
 @Composable
 private fun WindAndGustChart(
     points: List<HourlyPoint>,
-    settings: UserSettings
+    settings: UserSettings,
+    maxHours: Int,
+    language: AppLanguage
 ) {
-    val lang = settings.language
     val maxWind = max(
         20.0,
         points.flatMap { listOfNotNull(it.windSpeedKmh, it.windGustsKmh) }.maxOrNull() ?: 20.0
@@ -604,21 +680,23 @@ private fun WindAndGustChart(
             ) {
                 Text(
                     text = WeatherFormatting.tr(
-                        "Wind & Gusts (24h)",
-                        "Rüzgar ve Hamle (24s)",
-                        lang
+                        "Wind & Gusts (${maxHours}h)",
+                        "Rüzgar ve Hamle (${maxHours}s)",
+                        language
                     ),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LegendDot(
                         color = MintEmerald,
-                        label = WeatherFormatting.tr("Wind", "Rüzgar", lang)
+                        label = WeatherFormatting.tr("Wind", "Rüzgar", language)
                     )
                     LegendDot(
                         color = CukurovaAmber,
-                        label = WeatherFormatting.tr("Gust", "Hamle", lang)
+                        label = WeatherFormatting.tr("Gust", "Hamle", language)
                     )
                 }
             }
@@ -673,14 +751,17 @@ private fun WindAndGustChart(
 
             if (points.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                ChartTimeAxis(points = points)
+                ChartTimeAxis(points = points, language = language)
             }
         }
     }
 }
 
 @Composable
-private fun ChartTimeAxis(points: List<HourlyPoint>) {
+private fun ChartTimeAxis(
+    points: List<HourlyPoint>,
+    language: AppLanguage
+) {
     val indices = listOf(0, points.size / 4, points.size / 2, (points.size * 3) / 4, points.size - 1)
         .distinct()
         .filter { it in points.indices }
@@ -689,11 +770,19 @@ private fun ChartTimeAxis(points: List<HourlyPoint>) {
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         indices.forEach { idx ->
-            Text(
-                text = WeatherFormatting.formatHour(points[idx].epochSeconds),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            val epoch = points[idx].epochSeconds
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = WeatherFormatting.formatShortDayTag(epoch, language),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = WeatherFormatting.formatHour(epoch),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -750,7 +839,7 @@ private fun ProMeteorologicalSection(
                         onClick = { onSelectHour(idx) },
                         label = {
                             Text(
-                                text = WeatherFormatting.formatHour(pt.epochSeconds),
+                                text = WeatherFormatting.formatDayAndHour(pt.epochSeconds, lang),
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -797,31 +886,62 @@ private fun ProMeteorologicalSection(
                     "VPD" to (p.vpdKpa?.let { String.format(Locale.US, "%.2f kPa", it) } ?: "--")
                 )
 
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items.forEach { (label, value) ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.width(104.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = value,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
+                val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val singleColumn = fontScale > 1.45f
+                if (singleColumn) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items.forEach { (label, value) ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items.forEach { (label, value) ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.widthIn(min = (104f * fontScale).dp)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -835,12 +955,21 @@ private fun ProMeteorologicalSection(
 private fun ModelComparisonTableCard(
     report: HybridMicroclimateReport,
     settings: UserSettings,
+    maxHours: Int,
     expanded: Boolean,
     onToggleExpand: () -> Unit
 ) {
     val lang = settings.language
-    val rowsCount = if (expanded) min(48, report.consensusHourly.size) else min(12, report.consensusHourly.size)
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val timeColWidth = (116f * fontScale).dp
+    val modelColWidth = (72f * fontScale).dp
+    val rowsCount = if (expanded) min(maxHours, report.consensusHourly.size) else min(12, report.consensusHourly.size)
     val consensus = report.consensusHourly.take(rowsCount)
+    val perModelByEpoch = remember(report.perModelHourly) {
+        report.perModelHourly.mapValues { (_, series) ->
+            series.points.associateBy { it.epochSeconds }
+        }
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -860,14 +989,15 @@ private fun ModelComparisonTableCard(
                         lang
                     ),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onToggleExpand) {
                     Text(
                         text = if (expanded) {
                             WeatherFormatting.tr("Show 12h", "12s Göster", lang)
                         } else {
-                            WeatherFormatting.tr("Show 48h", "48s Göster", lang)
+                            WeatherFormatting.tr("Show ${maxHours}h", "${maxHours}s Göster", lang)
                         }
                     )
                     Icon(
@@ -890,9 +1020,9 @@ private fun ModelComparisonTableCard(
                         .padding(vertical = 8.dp, horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TableCell(WeatherFormatting.tr("Hour", "Saat", lang), 58.dp, FontWeight.Bold)
+                    TableCell(WeatherFormatting.tr("Day / Hour", "Gün / Saat", lang), timeColWidth, FontWeight.Bold)
                     MODEL_ORDER.forEach { src ->
-                        TableCell(src.shortLabel, 68.dp, FontWeight.Bold, modelColor(src))
+                        TableCell(src.shortLabel, modelColWidth, FontWeight.Bold, modelColor(src))
                     }
                 }
 
@@ -902,21 +1032,24 @@ private fun ModelComparisonTableCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TableCell(
-                            text = WeatherFormatting.formatHour(cPt.epochSeconds),
-                            width = 58.dp,
+                            text = WeatherFormatting.formatDayAndHour(cPt.epochSeconds, lang),
+                            width = timeColWidth,
                             weight = FontWeight.Medium
                         )
                         TableCell(
                             text = WeatherFormatting.formatTempShort(cPt.tempC, settings.tempUnit),
-                            width = 68.dp,
+                            width = modelColWidth,
                             weight = FontWeight.SemiBold,
                             color = modelColor(ForecastSource.CONSENSUS)
                         )
                         MODEL_ORDER.filter { it != ForecastSource.CONSENSUS }.forEach { src ->
-                            val pt = report.perModelHourly[src]?.points?.getOrNull(idx)
+                            val exact = perModelByEpoch[src]?.get(cPt.epochSeconds)
+                            val pt = exact ?: report.perModelHourly[src]?.points
+                                ?.minByOrNull { abs(it.epochSeconds - cPt.epochSeconds) }
+                                ?.takeIf { abs(it.epochSeconds - cPt.epochSeconds) <= 1800L }
                             TableCell(
                                 text = WeatherFormatting.formatTempShort(pt?.tempC, settings.tempUnit),
-                                width = 68.dp
+                                width = modelColWidth
                             )
                         }
                     }

@@ -2,6 +2,7 @@ package com.adanahava.weather
 
 import com.adanahava.weather.data.AdanaPresets
 import com.adanahava.weather.data.remote.GeminiWeatherAgent
+import com.adanahava.weather.data.remote.MgmClient
 import com.adanahava.weather.domain.engine.HybridMicroclimateEngine
 import com.adanahava.weather.domain.model.AppLanguage
 import com.adanahava.weather.domain.model.ForecastSource
@@ -158,5 +159,46 @@ class HybridWeatherTests {
         assertEquals(5, agent.suggestedPrompts(AppLanguage.EN).size)
         assertEquals(5, agent.suggestedPrompts(AppLanguage.TR).size)
         assertEquals("gemini-3.5-flash-lite", UserSettings().geminiModel)
+    }
+
+    @Test
+    fun mgmSaatlikWrapperArrayParsesTahminPoints() {
+        val sampleJson = """
+            [
+              {
+                "baslangicZamani": "2026-12-07T12:00:00.000Z",
+                "istNo": 17352,
+                "merkez": "ADANA",
+                "tahmin": [
+                  {
+                    "tarih": "2026-12-07T18:00:00.000Z",
+                    "hadise": "CB",
+                    "sicaklik": 6,
+                    "hissedilenSicaklik": 6,
+                    "nem": 48,
+                    "ruzgarYonu": 25,
+                    "ruzgarHizi": 9,
+                    "maksimumRuzgarHizi": 28
+                  },
+                  {
+                    "tarih": "2026-12-07T21:00:00.000Z",
+                    "hadise": "PB",
+                    "sicaklik": 5,
+                    "hissedilenSicaklik": 5,
+                    "nem": 53,
+                    "ruzgarYonu": 350,
+                    "ruzgarHizi": 6,
+                    "maksimumRuzgarHizi": 17
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val parsed = MgmClient().parseHourlyJson(sampleJson)
+        assertEquals(2, parsed.size)
+        assertEquals(6.0, parsed[0].tempC!!, 0.01)
+        assertEquals(WeatherCode.CLOUDY, parsed[0].weatherCode)
+        assertEquals(5.0, parsed[1].tempC!!, 0.01)
+        assertEquals(WeatherCode.PARTLY_CLOUDY, parsed[1].weatherCode)
     }
 }

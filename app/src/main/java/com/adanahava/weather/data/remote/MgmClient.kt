@@ -180,40 +180,45 @@ class MgmClient {
                 url = "https://servis.mgm.gov.tr/web/tahminler/saatlik?istno=$istNo",
                 headers = mgmHeaders
             )
-            val root = HttpClientProvider.json.parseToJsonElement(raw)
-            val arr = when (root) {
-                is JsonArray -> root
-                is JsonObject -> root["tahmin"]?.asArrayOrNull() ?: return emptyList()
-                else -> return emptyList()
-            }
-
-            arr.mapNotNull { elem ->
-                val obj = elem.asObjectOrNull() ?: return@mapNotNull null
-                val tarih = obj.strOrNull("tarih") ?: return@mapNotNull null
-                val epochSec = try {
-                    Instant.parse(tarih).epochSecond
-                } catch (_: Exception) {
-                    return@mapNotNull null
-                }
-
-                val hadise = obj.strOrNull("hadise")
-                val (weatherCode, _, _) = AdanaPresets.mapMgmHadiseCode(hadise)
-
-                HourlyPoint(
-                    epochSeconds = epochSec,
-                    isoTime = tarih,
-                    tempC = obj.doubleOrNull("sicaklik"),
-                    apparentTempC = obj.doubleOrNull("hissedilenSicaklik"),
-                    humidityPct = obj.doubleOrNull("nem"),
-                    windSpeedKmh = obj.doubleOrNull("ruzgarHizi"),
-                    windGustsKmh = obj.doubleOrNull("maksimumRuzgarHizi"),
-                    windDirDeg = obj.doubleOrNull("ruzgarYonu"),
-                    weatherCode = weatherCode
-                )
-            }.sortedBy { it.epochSeconds }
+            parseHourlyJson(raw)
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    internal fun parseHourlyJson(raw: String): List<HourlyPoint> {
+        val root = HttpClientProvider.json.parseToJsonElement(raw)
+        val arr = when (root) {
+            is JsonArray -> root.firstOrNull()?.asObjectOrNull()?.get("tahmin")?.asArrayOrNull()
+                ?: root
+            is JsonObject -> root["tahmin"]?.asArrayOrNull() ?: return emptyList()
+            else -> return emptyList()
+        }
+
+        return arr.mapNotNull { elem ->
+            val obj = elem.asObjectOrNull() ?: return@mapNotNull null
+            val tarih = obj.strOrNull("tarih") ?: return@mapNotNull null
+            val epochSec = try {
+                Instant.parse(tarih).epochSecond
+            } catch (_: Exception) {
+                return@mapNotNull null
+            }
+
+            val hadise = obj.strOrNull("hadise")
+            val (weatherCode, _, _) = AdanaPresets.mapMgmHadiseCode(hadise)
+
+            HourlyPoint(
+                epochSeconds = epochSec,
+                isoTime = tarih,
+                tempC = obj.doubleOrNull("sicaklik"),
+                apparentTempC = obj.doubleOrNull("hissedilenSicaklik"),
+                humidityPct = obj.doubleOrNull("nem"),
+                windSpeedKmh = obj.doubleOrNull("ruzgarHizi"),
+                windGustsKmh = obj.doubleOrNull("maksimumRuzgarHizi"),
+                windDirDeg = obj.doubleOrNull("ruzgarYonu"),
+                weatherCode = weatherCode
+            )
+        }.sortedBy { it.epochSeconds }
     }
 
     suspend fun fetchDailyForecast(istNo: Int = 90101): List<DailyForecast> {

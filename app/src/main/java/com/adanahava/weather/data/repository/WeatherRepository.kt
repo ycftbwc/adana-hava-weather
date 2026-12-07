@@ -247,7 +247,7 @@ class WeatherRepository(
                 null -> "No data"
                 else -> "OK"
             }
-            SourceStatus(name = name, ok = v != null, detail = detail, latencyMs = elapsed)
+            SourceStatus(name = name, ok = v != null && (v !is Collection<*> || v.isNotEmpty()), detail = detail, latencyMs = elapsed)
         } else {
             SourceStatus(
                 name = name,
