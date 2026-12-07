@@ -98,8 +98,7 @@ fun RadarStationsScreen(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = WeatherFormatting.tr(
@@ -108,7 +107,8 @@ fun RadarStationsScreen(
                         lang
                     ),
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
                 Text(
                     text = WeatherFormatting.tr(
@@ -117,7 +117,8 @@ fun RadarStationsScreen(
                         lang
                     ),
                     style = MaterialTheme.typography.labelMedium,
-                    color = CukurovaAmber
+                    color = CukurovaAmber,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
             }
         }
@@ -215,8 +216,7 @@ private fun StationMatrixCard(
                     Column {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = station.districtName,
@@ -224,12 +224,14 @@ private fun StationMatrixCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             )
                             if (isCoreTriangle) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = CukurovaAmber.copy(alpha = 0.2f)
+                                    color = CukurovaAmber.copy(alpha = 0.2f),
+                                    modifier = Modifier.align(Alignment.CenterVertically)
                                 ) {
                                     Text(
                                         text = WeatherFormatting.tr("CORE", "ÇEKİRDEK", lang),
