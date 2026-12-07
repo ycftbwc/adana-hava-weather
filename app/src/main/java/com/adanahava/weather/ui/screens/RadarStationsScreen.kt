@@ -143,17 +143,17 @@ fun RadarStationsScreen(
                             centerLat = report?.location?.latitude ?: 37.012,
                             centerLon = report?.location?.longitude ?: 35.325,
                             stations = stations,
-                            radarHost = report?.radarInfo?.host,
-                            radarPath = currentFrame?.path,
+                            radarInfo = report?.radarInfo,
+                            activeFrameIndex = frameIndex,
                             showRadar = showRadarLayer,
-                            onMapTap = { lat, lon ->
-                                val label = String.format(
-                                    Locale.US,
-                                    "Pin %.4f, %.4f",
-                                    lat,
-                                    lon
+                            tempUnit = settings.tempUnit,
+                            onSelectCoordinate = onSelectPinLocation,
+                            onSelectStation = { st ->
+                                onSelectPinLocation(
+                                    st.latitude,
+                                    st.longitude,
+                                    "${st.districtName} (MGM)"
                                 )
-                                onSelectPinLocation(lat, lon, label)
                             },
                             modifier = Modifier.fillMaxSize()
                         )
