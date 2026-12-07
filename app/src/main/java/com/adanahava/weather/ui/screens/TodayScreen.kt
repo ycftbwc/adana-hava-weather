@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Air
@@ -58,17 +57,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.adanahava.weather.domain.model.AdvisoryLevel
-import com.adanahava.weather.domain.model.AlertSeverity
 import com.adanahava.weather.domain.model.AppLanguage
-import com.adanahava.weather.domain.model.ClimateNormals
 import com.adanahava.weather.domain.model.DailyForecast
 import com.adanahava.weather.domain.model.HourlyPoint
 import com.adanahava.weather.domain.model.HybridCurrentCondition
 import com.adanahava.weather.domain.model.HybridMicroclimateReport
-import com.adanahava.weather.domain.model.MicroclimateAdvisory
 import com.adanahava.weather.domain.model.UserSettings
-import com.adanahava.weather.domain.model.WeatherAlert
 import com.adanahava.weather.ui.components.WeatherFormatting
 import com.adanahava.weather.ui.theme.CoralAlert
 import com.adanahava.weather.ui.theme.CukurovaAmber
@@ -195,14 +189,7 @@ fun TodayScreen(
             }
         }
 
-        // 1. Active MeteoAlarm warning banners at top
-        if (report.alerts.isNotEmpty()) {
-            items(report.alerts, key = { it.id }) { alert ->
-                MeteoAlarmBanner(alert = alert, lang = lang)
-            }
-        }
-
-        // 2. Hero Hybrid Microclimate Card
+        // 1. Hero Hybrid Microclimate Card
         item {
             HeroMicroclimateCard(
                 current = report.blendedCurrent,
@@ -220,24 +207,7 @@ fun TodayScreen(
             )
         }
 
-        // 3. Microclimate Advisories strip
-        if (report.advisories.isNotEmpty()) {
-            item {
-                SectionTitle(
-                    title = WeatherFormatting.tr("Microclimate Advisories", "Mikroklima Uyarıları", lang)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(report.advisories) { advisory ->
-                        AdvisoryCard(advisory = advisory, lang = lang)
-                    }
-                }
-            }
-        }
-
-        // 4. 24-Hour Horizontal Quick Strip
+        // 2. 24-Hour Horizontal Quick Strip
         if (report.consensusHourly.isNotEmpty()) {
             item {
                 SectionTitle(
@@ -262,7 +232,6 @@ fun TodayScreen(
             Spacer(modifier = Modifier.height(8.dp))
             AtmosphericMetricsGrid(
                 current = report.blendedCurrent,
-                normals = report.normals,
                 settings = settings
             )
         }
@@ -360,88 +329,6 @@ private fun TopLocationBar(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Refresh",
                     tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MeteoAlarmBanner(
-    alert: WeatherAlert,
-    lang: AppLanguage
-) {
-    val accentColor = Color(alert.colorHex)
-    val severityLabel = when (alert.severity) {
-        AlertSeverity.MODERATE -> WeatherFormatting.tr("MODERATE", "ORTA", lang)
-        AlertSeverity.SEVERE -> WeatherFormatting.tr("SEVERE", "KUVVETLİ", lang)
-        AlertSeverity.EXTREME -> WeatherFormatting.tr("EXTREME", "AŞIRI", lang)
-    }
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = accentColor.copy(alpha = 0.14f)
-        ),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Warning,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = alert.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Surface(
-                    color = accentColor,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = severityLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.Black,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            if (alert.description.isNotBlank()) {
-                Text(
-                    text = alert.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (alert.affectedDistricts.isNotEmpty()) {
-                Text(
-                    text = WeatherFormatting.tr(
-                        "Districts: ${alert.affectedDistricts.joinToString(", ")}",
-                        "İlçeler: ${alert.affectedDistricts.joinToString(", ")}",
-                        lang
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accentColor
                 )
             }
         }
@@ -624,47 +511,6 @@ private fun BadgeChip(
 }
 
 @Composable
-private fun AdvisoryCard(
-    advisory: MicroclimateAdvisory,
-    lang: AppLanguage
-) {
-    val accent = when (advisory.level) {
-        AdvisoryLevel.INFO -> SeyhanCyan
-        AdvisoryLevel.CAUTION -> CukurovaAmber
-        AdvisoryLevel.WARNING -> CoralAlert
-    }
-    val title = if (lang == AppLanguage.TR) advisory.titleTr else advisory.titleEn
-    val body = if (lang == AppLanguage.TR) advisory.bodyTr else advisory.bodyEn
-
-    Card(
-        modifier = Modifier.width(250.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.12f)),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun HourlyQuickCard(
     point: HourlyPoint,
     settings: UserSettings
@@ -716,7 +562,6 @@ private fun HourlyQuickCard(
 @Composable
 private fun AtmosphericMetricsGrid(
     current: HybridCurrentCondition,
-    normals: ClimateNormals?,
     settings: UserSettings
 ) {
     val lang = settings.language
@@ -794,28 +639,6 @@ private fun AtmosphericMetricsGrid(
                 title = WeatherFormatting.tr("UV Index & VPD", "UV İndeksi & VPD", lang),
                 value = current.uvIndex?.let { String.format(Locale.US, "UV %.1f", it) } ?: "--",
                 subtitle = current.vpdKpa?.let { String.format(Locale.US, "VPD: %.2f kPa", it) } ?: "VPD: --"
-            )
-        }
-
-        if (normals != null) {
-            val meanMax = WeatherFormatting.formatTemp(normals.meanMaxC, settings.tempUnit, 1)
-            val meanMin = WeatherFormatting.formatTemp(normals.meanMinC, settings.tempUnit, 1)
-            val recMax = WeatherFormatting.formatTemp(normals.recordMaxC, settings.tempUnit, 1)
-            val recMin = WeatherFormatting.formatTemp(normals.recordMinC, settings.tempUnit, 1)
-            MetricCard(
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Rounded.Thermostat,
-                title = WeatherFormatting.tr("MGM Climate Normals", "MGM İklim Normalleri", lang),
-                value = WeatherFormatting.tr(
-                    "Avg Max $meanMax · Avg Min $meanMin",
-                    "Ort. En Yüksek $meanMax · Ort. En Düşük $meanMin",
-                    lang
-                ),
-                subtitle = WeatherFormatting.tr(
-                    "Historical Record: High $recMax / Low $recMin",
-                    "Tarihi Rekor: En Yüksek $recMax / En Düşük $recMin",
-                    lang
-                )
             )
         }
     }

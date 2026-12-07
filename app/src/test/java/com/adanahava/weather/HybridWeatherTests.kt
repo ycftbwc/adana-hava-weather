@@ -8,6 +8,7 @@ import com.adanahava.weather.domain.model.ForecastSource
 import com.adanahava.weather.domain.model.HourlyPoint
 import com.adanahava.weather.domain.model.MgmStationObservation
 import com.adanahava.weather.domain.model.ModelHourlySeries
+import com.adanahava.weather.domain.model.UserSettings
 import com.adanahava.weather.domain.model.WeatherCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -156,5 +157,6 @@ class HybridWeatherTests {
         val agent = GeminiWeatherAgent()
         assertEquals(5, agent.suggestedPrompts(AppLanguage.EN).size)
         assertEquals(5, agent.suggestedPrompts(AppLanguage.TR).size)
+        assertEquals("gemini-3.5-flash-lite", UserSettings().geminiModel)
     }
 }

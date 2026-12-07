@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -107,8 +107,8 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
                 scope.launch {
                     snackbarHostState.showSnackbar(
                         tr(
-                            "No cached GPS fix yet; try tapping the Radar map pin.",
-                            "GPS konumu henüz alınamadı; Radar haritasından nokta seçebilirsiniz.",
+                            "No cached GPS fix yet; try selecting a zone or station.",
+                            "GPS konumu henüz alınamadı; bölge veya istasyon seçebilirsiniz.",
                             lang
                         )
                     )
@@ -133,8 +133,8 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
                 scope.launch {
                     snackbarHostState.showSnackbar(
                         tr(
-                            "No cached GPS fix yet; try tapping the Radar map pin.",
-                            "GPS konumu henüz alınamadı; Radar haritasından nokta seçebilirsiniz.",
+                            "No cached GPS fix yet; try selecting a zone or station.",
+                            "GPS konumu henüz alınamadı; bölge veya istasyon seçebilirsiniz.",
                             lang
                         )
                     )
@@ -226,8 +226,8 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Rounded.Map, contentDescription = null) },
-                    label = { Text(tr("Radar", "Radar", lang), maxLines = 1) }
+                    icon = { Icon(Icons.Rounded.CellTower, contentDescription = null) },
+                    label = { Text(tr("Stations", "İstasyonlar", lang), maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
@@ -276,7 +276,7 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
                     viewModel.selectCustomPin(lat, lon, label)
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            tr("Computing hybrid microclimate at pin...", "Seçilen nokta için hibrit mikroiklim hesaplanıyor...", lang)
+                            tr("Computing microclimate for $label...", "$label için mikroklima hesaplanıyor...", lang)
                         )
                     }
                 },

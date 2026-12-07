@@ -26,9 +26,9 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Grass
 import androidx.compose.material.icons.rounded.Masks
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -236,7 +236,7 @@ private fun AirQualityHeroSection(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
+                        imageVector = Icons.Rounded.Grain,
                         contentDescription = null,
                         tint = dustColor
                     )

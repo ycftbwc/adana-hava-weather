@@ -1,13 +1,10 @@
 package com.adanahava.weather.data.remote
 
 import com.adanahava.weather.data.AdanaPresets
-import com.adanahava.weather.domain.model.AlertSeverity
-import com.adanahava.weather.domain.model.ClimateNormals
 import com.adanahava.weather.domain.model.DailyForecast
 import com.adanahava.weather.domain.model.HourlyPoint
 import com.adanahava.weather.domain.model.MgmStationMeta
 import com.adanahava.weather.domain.model.MgmStationObservation
-import com.adanahava.weather.domain.model.WeatherAlert
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -272,126 +269,6 @@ class MgmClient {
             }
         } catch (_: Exception) {
             emptyList()
-        }
-    }
-
-    suspend fun fetchAlerts(stations: List<MgmStationMeta>): List<WeatherAlert> {
-        val stationById = stations.associateBy { it.merkezId }
-        val endpoints = listOf(
-            "today" to "https://servis.mgm.gov.tr/web/meteoalarm/today",
-            "tomorrow" to "https://servis.mgm.gov.tr/web/meteoalarm/tomorrow"
-        )
-
-        val collected = mutableListOf<WeatherAlert>()
-        for ((dayTag, url) in endpoints) {
-            try {
-                val raw = HttpClientProvider.getString(url = url, headers = mgmHeaders)
-                val root = HttpClientProvider.json.parseToJsonElement(raw)
-                val items = when (root) {
-                    is JsonArray -> root
-                    is JsonObject -> root["alerts"]?.asArrayOrNull()
-                        ?: root["data"]?.asArrayOrNull()
-                        ?: JsonArray(listOf(root))
-                    else -> continue
-                }
-
-                for (elem in items) {
-                    val obj = elem.asObjectOrNull() ?: continue
-                    val townsObj = obj["towns"]?.asObjectOrNull() ?: continue
-
-                    val redIds = townsObj["red"]?.asIntList().orEmpty()
-                    val orangeIds = townsObj["orange"]?.asIntList().orEmpty()
-                    val yellowIds = townsObj["yellow"]?.asIntList().orEmpty()
-
-                    val matchedRed = redIds.mapNotNull { stationById[it]?.districtName }
-                    val matchedOrange = orangeIds.mapNotNull { stationById[it]?.districtName }
-                    val matchedYellow = yellowIds.mapNotNull { stationById[it]?.districtName }
-
-                    val (severity, colorHex, affected) = when {
-                        matchedRed.isNotEmpty() -> Triple(AlertSeverity.EXTREME, 0xFFF94B65L, matchedRed)
-                        matchedOrange.isNotEmpty() -> Triple(AlertSeverity.SEVERE, 0xFFFFC757L, matchedOrange)
-                        matchedYellow.isNotEmpty() -> Triple(AlertSeverity.MODERATE, 0xFFFFF431L, matchedYellow)
-                        else -> continue
-                    }
-
-                    val weatherType = obj.strOrNull("type")
-                        ?: obj.strOrNull("phenomenon")
-                        ?: obj.strOrNull("hadise")
-                        ?: obj.strOrNull("code")
-                        ?: "weather"
-                    val headline = mapAlertHeadline(weatherType)
-                    val description = obj.strOrNull("description")
-                        ?: obj.strOrNull("aciklama")
-                        ?: obj.strOrNull("message")
-                        ?: "$headline advisory for Adana (${affected.distinct().joinToString(", ")})"
-                    val startIso = obj.strOrNull("start") ?: obj.strOrNull("baslangic")
-                    val endIso = obj.strOrNull("end") ?: obj.strOrNull("bitis")
-                    val baseId = obj.strOrNull("id") ?: "${dayTag}_${weatherType.lowercase()}_${severity.name}"
-
-                    collected.add(
-                        WeatherAlert(
-                            id = baseId,
-                            title = headline,
-                            description = description,
-                            severity = severity,
-                            startIso = startIso,
-                            endIso = endIso,
-                            source = "MGM MeteoAlarm",
-                            colorHex = colorHex,
-                            affectedDistricts = affected.distinct()
-                        )
-                    )
-                }
-            } catch (_: Exception) {
-                // Ignore individual endpoint failure
-            }
-        }
-
-        return collected.distinctBy { it.id }
-    }
-
-    suspend fun fetchNormals(merkezId: Int = 90101, month: Int, day: Int): ClimateNormals? {
-        return try {
-            val raw = HttpClientProvider.getString(
-                url = "https://servis.mgm.gov.tr/web/ucdegerler?merkezid=$merkezId&ay=$month&gun=$day",
-                headers = mgmHeaders
-            )
-            val root = HttpClientProvider.json.parseToJsonElement(raw)
-            val obj = when (root) {
-                is JsonArray -> root.firstOrNull()?.asObjectOrNull()
-                is JsonObject -> root
-                else -> null
-            } ?: return null
-
-            ClimateNormals(
-                month = month,
-                day = day,
-                meanMaxC = obj.doubleOrNull("maxOrt"),
-                meanMinC = obj.doubleOrNull("minOrt"),
-                meanC = obj.doubleOrNull("ort"),
-                recordMaxC = obj.doubleOrNull("max"),
-                recordMinC = obj.doubleOrNull("min")
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun mapAlertHeadline(code: String): String {
-        return when (code.trim().lowercase()) {
-            "wind" -> "Strong Wind Warning"
-            "rain" -> "Heavy Rain Warning"
-            "thunderstorm" -> "Thunderstorm Warning"
-            "dust" -> "Dust / Sand Storm Warning"
-            "hot" -> "Extreme Heat Warning"
-            "cold" -> "Extreme Cold Warning"
-            "fog" -> "Dense Fog Warning"
-            "ice" -> "Icing / Frost Warning"
-            "agricultural" -> "Agricultural Frost Warning"
-            "snow" -> "Heavy Snow Warning"
-            "avalanche" -> "Avalanche Warning"
-            "snowmelt" -> "Snowmelt Flood Warning"
-            else -> "MGM Weather Warning"
         }
     }
 

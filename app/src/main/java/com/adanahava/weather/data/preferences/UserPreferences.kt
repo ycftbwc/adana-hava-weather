@@ -34,7 +34,7 @@ class UserPreferences(private val context: Context) {
         UserSettings(
             selectedLocationId = prefs[Keys.SELECTED_LOCATION_ID] ?: "seyhan_cukurova_barajyolu",
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
-            geminiModel = prefs[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash",
+            geminiModel = prefs[Keys.GEMINI_MODEL] ?: "gemini-3.5-flash-lite",
             openWeatherApiKey = prefs[Keys.OPENWEATHER_KEY] ?: "",
             tempUnit = runCatching { TempUnit.valueOf(prefs[Keys.TEMP_UNIT] ?: "CELSIUS") }
                 .getOrDefault(TempUnit.CELSIUS),
@@ -86,7 +86,7 @@ class UserPreferences(private val context: Context) {
     suspend fun setGeminiConfig(apiKey: String, model: String) {
         context.dataStore.edit {
             it[Keys.GEMINI_API_KEY] = apiKey.trim()
-            it[Keys.GEMINI_MODEL] = model.trim().ifEmpty { "gemini-2.5-flash" }
+            it[Keys.GEMINI_MODEL] = model.trim().ifEmpty { "gemini-3.5-flash-lite" }
         }
     }
 

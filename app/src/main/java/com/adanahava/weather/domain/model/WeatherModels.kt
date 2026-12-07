@@ -28,12 +28,6 @@ enum class ForecastSource(val displayName: String, val shortLabel: String) {
     METEO_FRANCE("Météo-France ARPEGE", "ARPEGE")
 }
 
-enum class AlertSeverity {
-    MODERATE,
-    SEVERE,
-    EXTREME
-}
-
 enum class TempUnit { CELSIUS, FAHRENHEIT }
 enum class WindUnit { KMH, MS, KNOTS }
 enum class AppLanguage { EN, TR }
@@ -259,39 +253,6 @@ data class AviationReport(
     val cloudsSummary: String?
 )
 
-data class WeatherAlert(
-    val id: String,
-    val title: String,
-    val description: String,
-    val severity: AlertSeverity,
-    val startIso: String?,
-    val endIso: String?,
-    val source: String,
-    val colorHex: Long,
-    val affectedDistricts: List<String> = emptyList()
-)
-
-data class ClimateNormals(
-    val month: Int,
-    val day: Int,
-    val meanMaxC: Double?,
-    val meanMinC: Double?,
-    val meanC: Double?,
-    val recordMaxC: Double?,
-    val recordMinC: Double?
-)
-
-data class RadarFrame(
-    val timeEpochSec: Long,
-    val path: String
-)
-
-data class RadarInfo(
-    val host: String,
-    val pastFrames: List<RadarFrame>,
-    val nowcastFrames: List<RadarFrame>
-)
-
 data class SourceStatus(
     val name: String,
     val ok: Boolean,
@@ -321,9 +282,6 @@ data class HybridMicroclimateReport(
     val ensembleBand: List<EnsemblePoint>,
     val airQuality: AirQualitySnapshot?,
     val aviationReports: List<AviationReport>,
-    val alerts: List<WeatherAlert>,
-    val normals: ClimateNormals?,
-    val radarInfo: RadarInfo?,
     val mgmBiasCorrectionC: Double,
     val modelAgreementScore: Int,
     val advisories: List<MicroclimateAdvisory>,
@@ -345,7 +303,7 @@ data class ChatMessage(
 data class UserSettings(
     val selectedLocationId: String = "seyhan_cukurova_barajyolu",
     val geminiApiKey: String = "",
-    val geminiModel: String = "gemini-2.5-flash",
+    val geminiModel: String = "gemini-3.5-flash-lite",
     val openWeatherApiKey: String = "",
     val tempUnit: TempUnit = TempUnit.CELSIUS,
     val windUnit: WindUnit = WindUnit.KMH,

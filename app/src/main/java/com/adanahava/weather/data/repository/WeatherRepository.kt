@@ -6,7 +6,6 @@ import com.adanahava.weather.data.remote.MetNorwayClient
 import com.adanahava.weather.data.remote.MgmClient
 import com.adanahava.weather.data.remote.OpenMeteoBundle
 import com.adanahava.weather.data.remote.OpenMeteoClient
-import com.adanahava.weather.data.remote.RainViewerClient
 import com.adanahava.weather.domain.engine.HybridMicroclimateEngine
 import com.adanahava.weather.domain.model.AppLanguage
 import com.adanahava.weather.domain.model.ChatMessage
@@ -17,24 +16,19 @@ import com.adanahava.weather.domain.model.SavedLocation
 import com.adanahava.weather.domain.model.SourceStatus
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import java.time.ZonedDateTime
-import java.time.ZoneId
 
 class WeatherRepository(
     private val mgmClient: MgmClient = MgmClient(),
     private val openMeteoClient: OpenMeteoClient = OpenMeteoClient(),
     private val metNorwayClient: MetNorwayClient = MetNorwayClient(),
     private val aviationClient: AviationWeatherClient = AviationWeatherClient(),
-    private val rainViewerClient: RainViewerClient = RainViewerClient(),
     private val geminiAgent: GeminiWeatherAgent = GeminiWeatherAgent()
 ) {
 
     suspend fun loadHybridReport(location: SavedLocation): HybridMicroclimateReport = coroutineScope {
         val statuses = mutableListOf<SourceStatus>()
         val nowEpochSec = System.currentTimeMillis() / 1000L
-        val istanbulNow = ZonedDateTime.now(ZoneId.of("Europe/Istanbul"))
 
-        // Fetch MGM station catalog first (fast cached/fallback) while kicking off global NWP & radar calls in parallel
         val stationsDeferred = async {
             timed("MGM Stations") { mgmClient.fetchAdanaStations() }
         }
@@ -63,17 +57,11 @@ class WeatherRepository(
                 aviationClient.fetchAdanaAviation()
             }
         }
-        val radarDeferred = async {
-            timed("RainViewer Radar") {
-                rainViewerClient.fetchRadar()
-            }
-        }
 
         val (stationsRes, stationsStatus) = stationsDeferred.await()
         statuses.add(stationsStatus)
         val stations = stationsRes.getOrElse { emptyList() }
 
-        // Choose closest MGM station with saatlik/gunluk ids (fallback to Adana 17352 / 90101)
         val nearestMeta = stations.minByOrNull {
             HybridMicroclimateEngine.haversineKm(
                 location.latitude,
@@ -84,7 +72,6 @@ class WeatherRepository(
         }
         val hourlyIstNo = nearestMeta?.saatlikIstNo ?: 17352
         val dailyIstNo = nearestMeta?.gunlukIstNo ?: 90101
-        val merkezId = nearestMeta?.merkezId ?: 90101
 
         val obsDeferred = async {
             timed("MGM Live Stations") {
@@ -97,60 +84,39 @@ class WeatherRepository(
         val mgmDailyDeferred = async {
             timed("MGM Daily") { mgmClient.fetchDailyForecast(dailyIstNo) }
         }
-        val mgmAlertsDeferred = async {
-            timed("MGM MeteoAlarm") { mgmClient.fetchAlerts(stations) }
-        }
-        val mgmNormalsDeferred = async {
-            timed("MGM Normals") {
-                mgmClient.fetchNormals(
-                    merkezId = merkezId,
-                    month = istanbulNow.monthValue,
-                    day = istanbulNow.dayOfMonth
-                )
-            }
-        }
 
         val (obsRes, obsStatus) = obsDeferred.await()
         val (mgmHourlyRes, mgmHourlyStatus) = mgmHourlyDeferred.await()
         val (mgmDailyRes, mgmDailyStatus) = mgmDailyDeferred.await()
-        val (mgmAlertsRes, mgmAlertsStatus) = mgmAlertsDeferred.await()
-        val (mgmNormalsRes, mgmNormalsStatus) = mgmNormalsDeferred.await()
 
         val (openMeteoRes, openMeteoStatus) = openMeteoDeferred.await()
         val (aqiRes, aqiStatus) = aqiDeferred.await()
         val (ensembleRes, ensembleStatus) = ensembleDeferred.await()
         val (metNoRes, metNoStatus) = metNoDeferred.await()
         val (aviationRes, aviationStatus) = aviationDeferred.await()
-        val (radarRes, radarStatus) = radarDeferred.await()
 
         statuses.addAll(
             listOf(
                 obsStatus,
                 mgmHourlyStatus,
                 mgmDailyStatus,
-                mgmAlertsStatus,
-                mgmNormalsStatus,
                 openMeteoStatus,
                 aqiStatus,
                 ensembleStatus,
                 metNoStatus,
-                aviationStatus,
-                radarStatus
+                aviationStatus
             )
         )
 
         val observations = obsRes.getOrElse { emptyList() }
         val mgmHourly = mgmHourlyRes.getOrElse { emptyList() }
         val mgmDaily = mgmDailyRes.getOrElse { emptyList() }
-        val alerts = mgmAlertsRes.getOrElse { emptyList() }
-        val normals = mgmNormalsRes.getOrNull()
 
         val omBundle: OpenMeteoBundle? = openMeteoRes.getOrNull()
         val aqi = aqiRes.getOrNull()
         val ensemble = ensembleRes.getOrElse { emptyList() }
         val metSeries = metNoRes.getOrNull()
         val aviation = aviationRes.getOrElse { emptyList() }
-        val radar = radarRes.getOrNull()
 
         val targetElevationM = when {
             location.elevationMeters > 0 && !location.isGps -> location.elevationMeters
@@ -198,7 +164,6 @@ class WeatherRepository(
             nowEpochSec = nowEpochSec
         )
 
-        // Put calibrated consensus into perModel map too for chart convenience
         if (consensusResult.consensusHourly.isNotEmpty()) {
             perModel[ForecastSource.CONSENSUS] = ModelHourlySeries(
                 source = ForecastSource.CONSENSUS,
@@ -220,9 +185,6 @@ class WeatherRepository(
             ensembleBand = ensemble,
             airQuality = aqi,
             aviationReports = aviation,
-            alerts = alerts,
-            normals = normals,
-            radarInfo = radar,
             mgmBiasCorrectionC = consensusResult.mgmBiasCorrectionC,
             modelAgreementScore = consensusResult.modelAgreementScore,
             advisories = consensusResult.advisories,

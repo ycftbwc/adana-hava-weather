@@ -4,8 +4,6 @@ import com.adanahava.weather.domain.model.AviationReport
 import com.adanahava.weather.domain.model.ForecastSource
 import com.adanahava.weather.domain.model.HourlyPoint
 import com.adanahava.weather.domain.model.ModelHourlySeries
-import com.adanahava.weather.domain.model.RadarFrame
-import com.adanahava.weather.domain.model.RadarInfo
 import com.adanahava.weather.domain.model.WeatherCode
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -198,39 +196,6 @@ class AviationWeatherClient {
             if (base != null) "$cover ${base}ft" else cover
         }
         return if (parts.isEmpty()) null else parts.joinToString(", ")
-    }
-}
-
-class RainViewerClient {
-
-    suspend fun fetchRadar(): RadarInfo? {
-        return try {
-            val raw = HttpClientProvider.getString("https://api.rainviewer.com/public/weather-maps.json")
-            val root = HttpClientProvider.json.parseToJsonElement(raw).jsonObject
-            val host = root["host"]?.jsonPrimitive?.content ?: return null
-            val radar = root["radar"]?.jsonObject ?: return null
-
-            val pastFrames = parseFrames(radar["past"])
-            val nowcastFrames = parseFrames(radar["nowcast"])
-
-            RadarInfo(
-                host = host,
-                pastFrames = pastFrames,
-                nowcastFrames = nowcastFrames
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun parseFrames(element: JsonElement?): List<RadarFrame> {
-        val arr = element as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val time = obj["time"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
-            val path = obj["path"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            RadarFrame(timeEpochSec = time, path = path)
-        }
     }
 }
 
