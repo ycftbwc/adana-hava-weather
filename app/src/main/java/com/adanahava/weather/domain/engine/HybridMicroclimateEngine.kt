@@ -1,5 +1,6 @@
 package com.adanahava.weather.domain.engine
 
+import com.adanahava.weather.data.AdanaPresets
 import com.adanahava.weather.domain.model.AdvisoryLevel
 import com.adanahava.weather.domain.model.AirQualitySnapshot
 import com.adanahava.weather.domain.model.AviationReport
