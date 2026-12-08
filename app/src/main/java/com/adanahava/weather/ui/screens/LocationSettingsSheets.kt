@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,6 +58,7 @@ import com.adanahava.weather.domain.model.SavedLocation
 import com.adanahava.weather.domain.model.TempUnit
 import com.adanahava.weather.domain.model.UserSettings
 import com.adanahava.weather.domain.model.WindUnit
+import com.adanahava.weather.ui.components.WeatherFormatting
 import com.adanahava.weather.ui.components.WeatherFormatting.tr
 import com.adanahava.weather.ui.theme.CukurovaAmber
 import com.adanahava.weather.ui.theme.SeyhanCyan
