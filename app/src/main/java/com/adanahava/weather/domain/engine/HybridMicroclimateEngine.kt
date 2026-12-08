@@ -2,6 +2,7 @@ package com.adanahava.weather.domain.engine
 
 import com.adanahava.weather.domain.model.AdvisoryLevel
 import com.adanahava.weather.domain.model.AirQualitySnapshot
+import com.adanahava.weather.domain.model.AviationReport
 import com.adanahava.weather.domain.model.DailyForecast
 import com.adanahava.weather.domain.model.ForecastSource
 import com.adanahava.weather.domain.model.HourlyPoint
@@ -9,17 +10,19 @@ import com.adanahava.weather.domain.model.HybridCurrentCondition
 import com.adanahava.weather.domain.model.MgmStationObservation
 import com.adanahava.weather.domain.model.MicroclimateAdvisory
 import com.adanahava.weather.domain.model.ModelHourlySeries
+import com.adanahava.weather.domain.model.ModelSkillInfo
 import com.adanahava.weather.domain.model.SavedLocation
 import com.adanahava.weather.domain.model.WeatherCode
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -36,7 +39,8 @@ data class ConsensusResult(
     val dailyForecasts: List<DailyForecast>,
     val mgmBiasCorrectionC: Double,
     val modelAgreementScore: Int,
-    val advisories: List<MicroclimateAdvisory>
+    val advisories: List<MicroclimateAdvisory>,
+    val modelSkillScores: Map<ForecastSource, ModelSkillInfo> = emptyMap()
 )
 
 object HybridMicroclimateEngine {
@@ -83,8 +87,13 @@ object HybridMicroclimateEngine {
         targetElevationM: Int,
         observations: List<MgmStationObservation>,
         fallbackHourlyPoint: HourlyPoint?,
-        nowEpochSec: Long
+        nowEpochSec: Long,
+        aviationReports: List<AviationReport> = emptyList()
     ): HybridBlendResult {
+        val sortedAviation = sortAviationByDistance(location, aviationReports)
+        val aviationAltimeterFallback = sortedAviation.firstNotNullOfOrNull { it.altimeterHpa }
+        val aviationVisibilityFallback = sortedAviation.firstNotNullOfOrNull { parseAviationVisibilityM(it.visibilityStr) }
+
         if (observations.isEmpty()) {
             val fbTemp = fallbackHourlyPoint?.tempC ?: 22.0
             val fbRh = (fallbackHourlyPoint?.humidityPct ?: 55.0).coerceIn(5.0, 100.0)
@@ -103,9 +112,9 @@ object HybridMicroclimateEngine {
                 windSpeedKmh = fbWind,
                 windGustsKmh = fallbackHourlyPoint?.windGustsKmh,
                 windDirDeg = fbDir,
-                pressureMslHpa = fallbackHourlyPoint?.pressureMslHpa,
+                pressureMslHpa = fallbackHourlyPoint?.pressureMslHpa ?: aviationAltimeterFallback,
                 pressureActualHpa = fallbackHourlyPoint?.surfacePressureHpa,
-                visibilityM = fallbackHourlyPoint?.visibilityM,
+                visibilityM = fallbackHourlyPoint?.visibilityM ?: aviationVisibilityFallback,
                 cloudCoverPct = fallbackHourlyPoint?.cloudCoverPct?.roundToInt(),
                 precipNowMm = fallbackHourlyPoint?.precipMm ?: 0.0,
                 precip1hMm = fallbackHourlyPoint?.precipMm ?: 0.0,
@@ -248,10 +257,12 @@ object HybridMicroclimateEngine {
         )
 
         val pressureMsl = weightedAverage(weightedStations) { it.pressureMslHpa }
+            ?: aviationAltimeterFallback
             ?: fallbackHourlyPoint?.pressureMslHpa
         val pressureActual = weightedAverage(weightedStations) { it.pressureActualHpa }
             ?: fallbackHourlyPoint?.surfacePressureHpa
         val visibilityM = weightedAverage(weightedStations) { it.visibilityM }
+            ?: aviationVisibilityFallback
             ?: fallbackHourlyPoint?.visibilityM
         val cloudCoverPct = weightedAverage(weightedStations) { obs ->
             obs.cloudCoverOctas?.let { (it.coerceIn(0, 8) * 12.5) }
@@ -317,29 +328,137 @@ object HybridMicroclimateEngine {
         airQuality: AirQualitySnapshot?,
         location: SavedLocation,
         targetElevationM: Int,
-        nowEpochSec: Long
+        nowEpochSec: Long,
+        accuDaily: List<DailyForecast> = emptyList()
     ): ConsensusResult {
+        // 1. Elevation Normalization across all model series (excluding CONSENSUS)
+        val normalizedSeries = mutableMapOf<ForecastSource, List<HourlyPoint>>()
+        for ((source, series) in perModelSeries) {
+            if (source == ForecastSource.CONSENSUS || series.points.isEmpty()) continue
+            val elev = series.elevationM
+            val pts = if (elev != null && elev > 0 && abs(elev - targetElevationM) >= 15) {
+                val elevAdj = (elev - targetElevationM) * 0.0065
+                series.points.map { pt ->
+                    pt.copy(tempC = pt.tempC?.let { it + elevAdj })
+                }
+            } else {
+                series.points
+            }
+            normalizedSeries[source] = pts
+        }
+        if (normalizedSeries[ForecastSource.MGM].isNullOrEmpty() && mgmHourly.isNotEmpty()) {
+            normalizedSeries[ForecastSource.MGM] = mgmHourly
+        }
+
         val rawBaseSeries = perModelSeries[ForecastSource.CONSENSUS]?.points
             ?.takeIf { it.isNotEmpty() }
-            ?: perModelSeries[ForecastSource.ECMWF_IFS]?.points
-            ?: perModelSeries.values.firstOrNull { it.points.isNotEmpty() }?.points
+            ?: normalizedSeries[ForecastSource.ECMWF_IFS]
+            ?: normalizedSeries.values.firstOrNull { it.isNotEmpty() }
             ?: emptyList()
 
         val futureBase = rawBaseSeries.filter { it.epochSeconds >= nowEpochSec - 3600L }
         val baseSeries = if (futureBase.isNotEmpty()) futureBase else rawBaseSeries
 
-        val rawModelCurrentTemp = findNearestPoint(baseSeries, nowEpochSec)?.tempC
+        // 2. Live Adaptive Model Skill Scoring
+        val skillMultipliers = mutableMapOf<ForecastSource, Double>()
+        val liveTempErrors = mutableMapOf<ForecastSource, Double?>()
+        val liveSkillScores = mutableMapOf<ForecastSource, Int>()
+
+        for ((source, pts) in normalizedSeries) {
+            val nearPt = findNearestPoint(pts, nowEpochSec, maxDiffSec = 7200L)
+            if (nearPt != null) {
+                val tErr = nearPt.tempC?.let { abs(it - blendedCurrent.tempC) }
+                val rhErr = nearPt.humidityPct?.let { abs(it - blendedCurrent.humidityPct) } ?: 0.0
+                val windErr = nearPt.windSpeedKmh?.let { abs(it - blendedCurrent.windSpeedKmh) } ?: 0.0
+                val err = (tErr ?: 1.0) + 0.06 * rhErr + 0.08 * windErr
+                val score = (100.0 * exp(-0.42 * err)).roundToInt().coerceIn(5, 100)
+                val mult = exp(-0.55 * err).coerceIn(0.12, 1.0)
+                skillMultipliers[source] = mult
+                liveTempErrors[source] = tErr
+                liveSkillScores[source] = score
+            } else {
+                skillMultipliers[source] = 0.50
+                liveTempErrors[source] = null
+                liveSkillScores[source] = 50
+            }
+        }
+
+        // 3. Horizon-Aware Priors
+        val shortRangePriors = mapOf(
+            ForecastSource.UKMO_10KM to 0.23,
+            ForecastSource.DWD_ICON to 0.19,
+            ForecastSource.METEO_FRANCE to 0.13,
+            ForecastSource.MGM to 0.14,
+            ForecastSource.JMA to 0.10,
+            ForecastSource.ECMWF_AIFS to 0.08,
+            ForecastSource.ACCUWEATHER to 0.06,
+            ForecastSource.ECMWF_IFS to 0.04,
+            ForecastSource.MET_NORWAY to 0.02,
+            ForecastSource.NOAA_GFS to 0.01
+        )
+        val mediumLongPriors = mapOf(
+            ForecastSource.ECMWF_AIFS to 0.22,
+            ForecastSource.ECMWF_IFS to 0.22,
+            ForecastSource.UKMO_10KM to 0.18,
+            ForecastSource.JMA to 0.12,
+            ForecastSource.DWD_ICON to 0.09,
+            ForecastSource.MET_NORWAY to 0.07,
+            ForecastSource.NOAA_GFS to 0.06,
+            ForecastSource.ACCUWEATHER to 0.04
+        )
+
+        // Compute normalized short-range adaptive weights for ModelSkillInfo
+        val rawShortWeights = normalizedSeries.keys.associateWith { src ->
+            val prior = shortRangePriors[src] ?: 0.01
+            val mult = skillMultipliers[src] ?: 0.50
+            prior * (0.25 + 0.75 * mult)
+        }
+        val shortWeightSum = rawShortWeights.values.sum().takeIf { it > 0.0 } ?: 1.0
+        val modelSkillScores = normalizedSeries.keys.associateWith { src ->
+            val pct = ((rawShortWeights[src] ?: 0.0) / shortWeightSum * 100.0).roundToInt().coerceIn(0, 100)
+            ModelSkillInfo(
+                source = src,
+                adaptiveWeightPct = pct,
+                liveTempErrorC = liveTempErrors[src],
+                liveSkillScore = liveSkillScores[src] ?: 50
+            )
+        }
+
+        // Helper to align models at any timestamp using horizon-aware priors + adaptive skill
+        fun alignAtTimestamp(epochSec: Long, isShortRange: Boolean): List<Pair<HourlyPoint, Double>> {
+            val priors = if (isShortRange) shortRangePriors else mediumLongPriors
+            val raw = priors.mapNotNull { (src, prior) ->
+                val pts = normalizedSeries[src].orEmpty()
+                val pt = findNearestPoint(pts, epochSec) ?: return@mapNotNull null
+                val mult = skillMultipliers[src] ?: 0.50
+                pt to (prior * (0.25 + 0.75 * mult))
+            }
+            val wSum = raw.sumOf { it.second }.takeIf { it > 0.0 } ?: return emptyList()
+            return raw.map { it.first to (it.second / wSum) }
+        }
+
+        // 4. Multi-Variable Exponential Bias Calibration at t=0
+        val alignedNow = alignAtTimestamp(nowEpochSec, isShortRange = true)
+        val rawCurrentTemp = weightedMetric(alignedNow) { it.tempC }
+            ?: findNearestPoint(baseSeries, nowEpochSec)?.tempC
             ?: baseSeries.firstOrNull()?.tempC
             ?: blendedCurrent.tempC
+        val rawCurrentDew = weightedMetric(alignedNow) { it.dewPointC }
+            ?: findNearestPoint(baseSeries, nowEpochSec)?.dewPointC
+            ?: blendedCurrent.dewPointC
+        val rawCurrentWind = weightedMetric(alignedNow) { it.windSpeedKmh }
+            ?: findNearestPoint(baseSeries, nowEpochSec)?.windSpeedKmh
+            ?: blendedCurrent.windSpeedKmh
+        val rawCurrentPressure = weightedMetric(alignedNow) { it.pressureMslHpa }
+            ?: findNearestPoint(baseSeries, nowEpochSec)?.pressureMslHpa
 
-        val mgmBiasCorrectionC = (blendedCurrent.tempC - rawModelCurrentTemp).coerceIn(-4.5, 4.5)
-
-        val ecmwfPoints = perModelSeries[ForecastSource.ECMWF_IFS]?.points.orEmpty()
-        val iconPoints = perModelSeries[ForecastSource.DWD_ICON]?.points.orEmpty()
-        val gfsPoints = perModelSeries[ForecastSource.NOAA_GFS]?.points.orEmpty()
-        val metPoints = perModelSeries[ForecastSource.MET_NORWAY]?.points.orEmpty()
-        val mgmPoints = mgmHourly.ifEmpty {
-            perModelSeries[ForecastSource.MGM]?.points.orEmpty()
+        val tempBias = (blendedCurrent.tempC - rawCurrentTemp).coerceIn(-4.5, 4.5)
+        val dewBias = (blendedCurrent.dewPointC - rawCurrentDew).coerceIn(-4.0, 4.0)
+        val windBias = (blendedCurrent.windSpeedKmh - rawCurrentWind).coerceIn(-12.0, 12.0)
+        val pressureBias = if (blendedCurrent.pressureMslHpa != null && rawCurrentPressure != null) {
+            (blendedCurrent.pressureMslHpa - rawCurrentPressure).coerceIn(-6.0, 6.0)
+        } else {
+            0.0
         }
 
         val tempStdDevs48h = mutableListOf<Double>()
@@ -348,49 +467,53 @@ object HybridMicroclimateEngine {
         val consensusHourly = baseSeries.map { base ->
             val hoursAhead = (base.epochSeconds - nowEpochSec) / 3600.0
             val isShortRange = hoursAhead <= 48.0
+            val aligned = alignAtTimestamp(base.epochSeconds, isShortRange)
 
-            val modelWeights = if (isShortRange) {
-                listOf(
-                    ForecastSource.DWD_ICON to 0.28,
-                    ForecastSource.ECMWF_IFS to 0.26,
-                    ForecastSource.MET_NORWAY to 0.20,
-                    ForecastSource.MGM to 0.16,
-                    ForecastSource.NOAA_GFS to 0.10
-                )
-            } else {
-                listOf(
-                    ForecastSource.ECMWF_IFS to 0.38,
-                    ForecastSource.MET_NORWAY to 0.26,
-                    ForecastSource.DWD_ICON to 0.18,
-                    ForecastSource.NOAA_GFS to 0.18
-                )
-            }
-
-            val aligned = modelWeights.mapNotNull { (src, w) ->
-                val pts = when (src) {
-                    ForecastSource.ECMWF_IFS -> ecmwfPoints
-                    ForecastSource.DWD_ICON -> iconPoints
-                    ForecastSource.NOAA_GFS -> gfsPoints
-                    ForecastSource.MET_NORWAY -> metPoints
-                    ForecastSource.MGM -> mgmPoints
-                    else -> emptyList()
-                }
-                findNearestPoint(pts, base.epochSeconds)?.let { it to w }
-            }
-
-            val biasDecay = if (hoursAhead in 0.0..12.0) {
-                1.0 - (hoursAhead / 12.0)
+            val biasDecay = if (hoursAhead in -1.0..30.0) {
+                exp(-max(0.0, hoursAhead) / 10.0)
             } else {
                 0.0
             }
 
-            val rawConsensusTemp = weightedMetric(aligned) { it.tempC } ?: base.tempC
-            val consensusTemp = rawConsensusTemp?.let { it + mgmBiasCorrectionC * biasDecay }
+            val rawTemp = weightedMetric(aligned) { it.tempC } ?: base.tempC
+            val rawDew = weightedMetric(aligned) { it.dewPointC } ?: base.dewPointC
+            val rawRh = weightedMetric(aligned) { it.humidityPct } ?: base.humidityPct
+            val rawWind = weightedMetric(aligned) { it.windSpeedKmh } ?: base.windSpeedKmh
+            val rawPressure = weightedMetric(aligned) { it.pressureMslHpa } ?: base.pressureMslHpa
+
+            val calibratedTemp = rawTemp?.let { it + tempBias * biasDecay }
+            val calibratedDewRaw = rawDew?.let { it + dewBias * biasDecay }
+            val calibratedWind = rawWind?.let { (it + windBias * biasDecay).coerceAtLeast(0.0) }
+            val calibratedPressure = rawPressure?.let { it + pressureBias * biasDecay }
+
+            // Enforce thermodynamic consistency across Temp, Dew Point, RH, and Apparent Temp
+            val finalDew: Double?
+            val finalRh: Double?
+            val finalApparent: Double?
+            if (calibratedTemp != null && calibratedDewRaw != null) {
+                finalDew = minOf(calibratedDewRaw, calibratedTemp - 0.1)
+                finalRh = computeRhFromTempAndDewPoint(calibratedTemp, finalDew).coerceIn(5.0, 100.0)
+                finalApparent = computeSteadmanApparentTemp(
+                    calibratedTemp,
+                    finalRh,
+                    calibratedWind ?: blendedCurrent.windSpeedKmh
+                )
+            } else if (calibratedTemp != null && rawRh != null) {
+                finalRh = rawRh.coerceIn(5.0, 100.0)
+                finalDew = computeMagnusDewPoint(calibratedTemp, finalRh)
+                finalApparent = computeSteadmanApparentTemp(
+                    calibratedTemp,
+                    finalRh,
+                    calibratedWind ?: blendedCurrent.windSpeedKmh
+                )
+            } else {
+                finalDew = calibratedDewRaw
+                finalRh = rawRh?.coerceIn(5.0, 100.0)
+                finalApparent = base.apparentTempC
+            }
 
             val consensusPrecip = weightedMetric(aligned) { it.precipMm } ?: base.precipMm
             val consensusPrecipProb = weightedMetric(aligned) { it.precipProbPct } ?: base.precipProbPct
-            val consensusWind = weightedMetric(aligned) { it.windSpeedKmh } ?: base.windSpeedKmh
-            val consensusPressure = weightedMetric(aligned) { it.pressureMslHpa } ?: base.pressureMslHpa
             val consensusCloud = weightedMetric(aligned) { it.cloudCoverPct } ?: base.cloudCoverPct
 
             if (hoursAhead in 0.0..48.0) {
@@ -405,11 +528,14 @@ object HybridMicroclimateEngine {
             }
 
             base.copy(
-                tempC = consensusTemp,
+                tempC = calibratedTemp,
+                apparentTempC = finalApparent,
+                dewPointC = finalDew,
+                humidityPct = finalRh,
                 precipMm = consensusPrecip,
                 precipProbPct = consensusPrecipProb,
-                windSpeedKmh = consensusWind,
-                pressureMslHpa = consensusPressure,
+                windSpeedKmh = calibratedWind,
+                pressureMslHpa = calibratedPressure,
                 cloudCoverPct = consensusCloud
             )
         }
@@ -420,25 +546,59 @@ object HybridMicroclimateEngine {
         val precipScore = (100.0 - meanProbSpread * 0.6).coerceIn(30.0, 100.0)
         val modelAgreementScore = (0.65 * tempScore + 0.35 * precipScore).roundToInt().coerceIn(0, 100)
 
-        // Merge MGM 5-day min/max onto matching DailyForecast dates
+        // 5. Multi-Source Daily High/Low Anchoring (Europe/Istanbul)
+        val istanbulZone = ZoneId.of("Europe/Istanbul")
+        val hourlyByDate = consensusHourly.groupBy { pt ->
+            Instant.ofEpochSecond(pt.epochSeconds).atZone(istanbulZone).toLocalDate().toString()
+        }
         val mgmByDate = mgmDaily.associateBy { it.dateIso.take(10) }
+        val accuByDate = accuDaily.associateBy { it.dateIso.take(10) }
+
         val mergedDaily = baseDaily.map { day ->
             val key = day.dateIso.take(10)
             val mgm = mgmByDate[key]
-            if (mgm != null) {
-                val maxDiff = kotlin.math.abs(day.tempMaxC - mgm.tempMaxC)
-                val minDiff = kotlin.math.abs(day.tempMinC - mgm.tempMinC)
-                val dayAgreement = (100.0 - (maxDiff + minDiff) * 5.0)
-                    .roundToInt()
-                    .coerceIn(40, 100)
-                day.copy(
-                    mgmMinC = mgm.tempMinC,
-                    mgmMaxC = mgm.tempMaxC,
-                    modelAgreementPct = dayAgreement
-                )
+            val accu = accuByDate[key]
+            val dayHourlyTemps = hourlyByDate[key].orEmpty().mapNotNull { it.tempC }
+
+            val baseMax = if (dayHourlyTemps.size >= 16) {
+                0.70 * dayHourlyTemps.max() + 0.30 * day.tempMaxC
             } else {
-                day.copy(modelAgreementPct = modelAgreementScore)
+                day.tempMaxC
             }
+            val baseMin = if (dayHourlyTemps.size >= 16) {
+                0.70 * dayHourlyTemps.min() + 0.30 * day.tempMinC
+            } else {
+                day.tempMinC
+            }
+
+            val anchoredMax = when {
+                mgm != null && accu != null -> 0.45 * baseMax + 0.40 * mgm.tempMaxC + 0.15 * accu.tempMaxC
+                mgm != null -> 0.60 * baseMax + 0.40 * mgm.tempMaxC
+                accu != null -> 0.85 * baseMax + 0.15 * accu.tempMaxC
+                else -> baseMax
+            }
+            val anchoredMin = when {
+                mgm != null && accu != null -> 0.45 * baseMin + 0.40 * mgm.tempMinC + 0.15 * accu.tempMinC
+                mgm != null -> 0.60 * baseMin + 0.40 * mgm.tempMinC
+                accu != null -> 0.85 * baseMin + 0.15 * accu.tempMinC
+                else -> baseMin
+            }
+
+            val dayAgreement = if (mgm != null) {
+                val maxDiff = abs(anchoredMax - mgm.tempMaxC)
+                val minDiff = abs(anchoredMin - mgm.tempMinC)
+                (100.0 - (maxDiff + minDiff) * 5.0).roundToInt().coerceIn(40, 100)
+            } else {
+                modelAgreementScore
+            }
+
+            day.copy(
+                tempMaxC = max(anchoredMax, anchoredMin),
+                tempMinC = minOf(anchoredMax, anchoredMin),
+                mgmMinC = mgm?.tempMinC,
+                mgmMaxC = mgm?.tempMaxC,
+                modelAgreementPct = dayAgreement
+            )
         }
 
         val advisories = buildAdvisories(
@@ -451,9 +611,10 @@ object HybridMicroclimateEngine {
         return ConsensusResult(
             consensusHourly = consensusHourly,
             dailyForecasts = mergedDaily,
-            mgmBiasCorrectionC = mgmBiasCorrectionC,
+            mgmBiasCorrectionC = tempBias,
             modelAgreementScore = modelAgreementScore,
-            advisories = advisories
+            advisories = advisories,
+            modelSkillScores = modelSkillScores
         )
     }
 
@@ -611,18 +772,22 @@ object HybridMicroclimateEngine {
         }
     }
 
-    private fun findNearestPoint(points: List<HourlyPoint>, targetEpochSec: Long): HourlyPoint? {
+    private fun findNearestPoint(
+        points: List<HourlyPoint>,
+        targetEpochSec: Long,
+        maxDiffSec: Long = MAX_TIME_ALIGN_SEC
+    ): HourlyPoint? {
         if (points.isEmpty()) return null
         var best: HourlyPoint? = null
         var bestDiff = Long.MAX_VALUE
         for (p in points) {
-            val diff = kotlin.math.abs(p.epochSeconds - targetEpochSec)
+            val diff = abs(p.epochSeconds - targetEpochSec)
             if (diff < bestDiff) {
                 bestDiff = diff
                 best = p
             }
         }
-        return if (bestDiff <= MAX_TIME_ALIGN_SEC) best else null
+        return if (bestDiff <= maxDiffSec) best else null
     }
 
     private fun weightedMetric(
@@ -644,5 +809,36 @@ object HybridMicroclimateEngine {
         val mean = values.average()
         val variance = values.sumOf { (it - mean) * (it - mean) } / values.size
         return sqrt(variance)
+    }
+
+    private fun sortAviationByDistance(
+        location: SavedLocation,
+        reports: List<AviationReport>
+    ): List<AviationReport> {
+        if (reports.isEmpty()) return emptyList()
+        val adanaAirports = reports.filter {
+            it.icao.equals("LTAF", ignoreCase = true) || it.icao.equals("LTAG", ignoreCase = true)
+        }.ifEmpty { reports }
+
+        return adanaAirports.sortedBy { report ->
+            when {
+                report.icao.equals("LTAF", ignoreCase = true) ->
+                    haversineKm(location.latitude, location.longitude, 36.9838, 35.2980)
+                report.icao.equals("LTAG", ignoreCase = true) ->
+                    haversineKm(location.latitude, location.longitude, 37.0041, 35.3443)
+                else -> 100.0
+            }
+        }
+    }
+
+    private fun parseAviationVisibilityM(visibilityStr: String?): Double? {
+        if (visibilityStr.isNullOrBlank()) return null
+        val cleaned = visibilityStr.trim().lowercase()
+        val numMatch = Regex("""\d+(\.\d+)?""").find(cleaned)?.value?.toDoubleOrNull() ?: return null
+        return when {
+            cleaned.contains("km") -> numMatch * 1000.0
+            numMatch <= 50.0 -> numMatch * 1000.0
+            else -> numMatch
+        }
     }
 }

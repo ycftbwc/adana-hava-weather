@@ -76,12 +76,16 @@ private val MgmColor = Color(0xFFF97316)
 
 private fun sourceColor(source: ForecastSource): Color = when (source) {
     ForecastSource.CONSENSUS -> SeyhanCyan
-    ForecastSource.ECMWF_IFS -> CukurovaAmber
+    ForecastSource.UKMO_10KM -> Color(0xFF38BDF8)
     ForecastSource.DWD_ICON -> MintEmerald
-    ForecastSource.NOAA_GFS -> LavenderModel
+    ForecastSource.METEO_FRANCE -> Color(0xFF60A5FA)
+    ForecastSource.ECMWF_AIFS -> Color(0xFFE879F9)
+    ForecastSource.ECMWF_IFS -> CukurovaAmber
+    ForecastSource.JMA -> Color(0xFF2DD4BF)
+    ForecastSource.ACCUWEATHER -> Color(0xFFFACC15)
     ForecastSource.MET_NORWAY -> MetNorwayColor
     ForecastSource.MGM -> MgmColor
-    ForecastSource.METEO_FRANCE -> Color(0xFF60A5FA)
+    ForecastSource.NOAA_GFS -> LavenderModel
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -102,11 +106,16 @@ fun MultiModelTempChart(
 
     val modelSeries = remember(perModel, visibleSources, pointsShown) {
         val sourcesToShow = listOf(
-            ForecastSource.ECMWF_IFS,
+            ForecastSource.UKMO_10KM,
             ForecastSource.DWD_ICON,
-            ForecastSource.NOAA_GFS,
+            ForecastSource.METEO_FRANCE,
+            ForecastSource.ECMWF_AIFS,
+            ForecastSource.ECMWF_IFS,
+            ForecastSource.JMA,
+            ForecastSource.ACCUWEATHER,
             ForecastSource.MET_NORWAY,
-            ForecastSource.MGM
+            ForecastSource.MGM,
+            ForecastSource.NOAA_GFS
         ).filter { it in visibleSources }
 
         sourcesToShow.mapNotNull { src ->

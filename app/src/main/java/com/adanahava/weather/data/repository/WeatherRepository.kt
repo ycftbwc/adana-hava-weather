@@ -1,5 +1,6 @@
 package com.adanahava.weather.data.repository
 
+import com.adanahava.weather.data.remote.AccuWeatherClient
 import com.adanahava.weather.data.remote.AviationWeatherClient
 import com.adanahava.weather.data.remote.GeminiWeatherAgent
 import com.adanahava.weather.data.remote.MetNorwayClient
@@ -24,10 +25,14 @@ class WeatherRepository(
     private val openMeteoClient: OpenMeteoClient = OpenMeteoClient(),
     private val metNorwayClient: MetNorwayClient = MetNorwayClient(),
     private val aviationClient: AviationWeatherClient = AviationWeatherClient(),
+    private val accuWeatherClient: AccuWeatherClient = AccuWeatherClient(),
     private val geminiAgent: GeminiWeatherAgent = GeminiWeatherAgent()
 ) {
 
-    suspend fun loadHybridReport(location: SavedLocation): HybridMicroclimateReport = coroutineScope {
+    suspend fun loadHybridReport(
+        location: SavedLocation,
+        accuWeatherApiKey: String = ""
+    ): HybridMicroclimateReport = coroutineScope {
         val statuses = mutableListOf<SourceStatus>()
         val nowEpochSec = System.currentTimeMillis() / 1000L
         val istanbulNow = ZonedDateTime.now(ZoneId.of("Europe/Istanbul"))
@@ -37,7 +42,7 @@ class WeatherRepository(
         }
         val openMeteoDeferred = async {
             timed("Open-Meteo Multi-Model") {
-                openMeteoClient.fetchMultiModel(location.latitude, location.longitude)
+                openMeteoClient.fetchMultiModel(location.latitude, location.longitude, location.elevationMeters)
             }
         }
         val aqiDeferred = async {
@@ -52,12 +57,17 @@ class WeatherRepository(
         }
         val metNoDeferred = async {
             timed("MET Norway (Yr.no)") {
-                metNorwayClient.fetchForecast(location.latitude, location.longitude)
+                metNorwayClient.fetchForecast(location.latitude, location.longitude, location.elevationMeters)
             }
         }
         val aviationDeferred = async {
             timed("Aviation METAR/TAF") {
                 aviationClient.fetchAdanaAviation()
+            }
+        }
+        val accuDeferred = async {
+            timed("AccuWeather") {
+                accuWeatherClient.fetchAccuWeather(location.latitude, location.longitude, accuWeatherApiKey)
             }
         }
 
@@ -107,6 +117,7 @@ class WeatherRepository(
         val (ensembleRes, ensembleStatus) = ensembleDeferred.await()
         val (metNoRes, metNoStatus) = metNoDeferred.await()
         val (aviationRes, aviationStatus) = aviationDeferred.await()
+        val (accuRes, accuStatus) = accuDeferred.await()
 
         statuses.addAll(
             listOf(
@@ -118,7 +129,8 @@ class WeatherRepository(
                 aqiStatus,
                 ensembleStatus,
                 metNoStatus,
-                aviationStatus
+                aviationStatus,
+                accuStatus
             )
         )
 
@@ -132,6 +144,7 @@ class WeatherRepository(
         val ensemble = ensembleRes.getOrElse { emptyList() }
         val metSeries = metNoRes.getOrNull()
         val aviation = aviationRes.getOrElse { emptyList() }
+        val accuBundle = accuRes.getOrNull()
 
         val targetElevationM = when {
             location.elevationMeters > 0 && !location.isGps -> location.elevationMeters
@@ -143,6 +156,9 @@ class WeatherRepository(
         omBundle?.perModelSeries?.forEach { (k, v) -> perModel[k] = v }
         if (metSeries != null && metSeries.points.isNotEmpty()) {
             perModel[ForecastSource.MET_NORWAY] = metSeries
+        }
+        if (accuBundle != null) {
+            perModel[ForecastSource.ACCUWEATHER] = accuBundle.hourlySeries
         }
         if (mgmHourly.isNotEmpty()) {
             perModel[ForecastSource.MGM] = ModelHourlySeries(
@@ -163,6 +179,7 @@ class WeatherRepository(
             location = location,
             targetElevationM = targetElevationM,
             observations = observations,
+            aviationReports = aviation,
             fallbackHourlyPoint = fallbackNowPoint,
             nowEpochSec = nowEpochSec
         )
@@ -173,6 +190,7 @@ class WeatherRepository(
             mgmHourly = mgmHourly,
             mgmDaily = mgmDaily,
             baseDaily = omBundle?.dailyForecasts.orEmpty(),
+            accuDaily = accuBundle?.dailyForecasts.orEmpty(),
             airQuality = aqi,
             location = location,
             targetElevationM = targetElevationM,
@@ -205,7 +223,8 @@ class WeatherRepository(
             modelAgreementScore = consensusResult.modelAgreementScore,
             advisories = consensusResult.advisories,
             sourceStatuses = statuses,
-            fetchedAtEpochMs = System.currentTimeMillis()
+            fetchedAtEpochMs = System.currentTimeMillis(),
+            modelSkillScores = consensusResult.modelSkillScores
         )
     }
 

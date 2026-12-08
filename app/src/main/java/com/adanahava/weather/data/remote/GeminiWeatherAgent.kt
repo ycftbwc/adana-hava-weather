@@ -50,12 +50,28 @@ class GeminiWeatherAgent {
 
         appendLine()
         appendLine("--- MULTI-MODEL COMPARISON (+6h, +12h, +24h, +48h) | Agreement: ${report.modelAgreementScore}% ---")
+        if (report.modelSkillScores.isNotEmpty()) {
+            val ranked = report.modelSkillScores.values.sortedByDescending { it.adaptiveWeightPct }
+            val skillSummary = ranked.joinToString(" | ") { info ->
+                val errStr = info.liveTempErrorC?.let { err ->
+                    val sign = if (err >= 0) "+" else ""
+                    ", live err ${sign}${fmt(err, 1)}°C"
+                } ?: ""
+                "${info.source.shortLabel}: ${info.adaptiveWeightPct}% wt, skill ${info.liveSkillScore}/100$errStr"
+            }
+            appendLine("Adaptive Skill Ranking: $skillSummary")
+        }
         val models = listOf(
-            ForecastSource.MGM,
-            ForecastSource.ECMWF_IFS,
+            ForecastSource.UKMO_10KM,
             ForecastSource.DWD_ICON,
-            ForecastSource.NOAA_GFS,
-            ForecastSource.MET_NORWAY
+            ForecastSource.METEO_FRANCE,
+            ForecastSource.ECMWF_AIFS,
+            ForecastSource.ECMWF_IFS,
+            ForecastSource.JMA,
+            ForecastSource.ACCUWEATHER,
+            ForecastSource.MGM,
+            ForecastSource.MET_NORWAY,
+            ForecastSource.NOAA_GFS
         )
         val offsets = listOf(6, 12, 24, 48)
         models.forEach { src ->

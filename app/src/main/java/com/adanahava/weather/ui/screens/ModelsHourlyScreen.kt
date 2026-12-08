@@ -76,21 +76,30 @@ import kotlin.math.roundToInt
 
 private val MODEL_ORDER = listOf(
     ForecastSource.CONSENSUS,
-    ForecastSource.ECMWF_IFS,
+    ForecastSource.UKMO_10KM,
     ForecastSource.DWD_ICON,
-    ForecastSource.NOAA_GFS,
+    ForecastSource.METEO_FRANCE,
+    ForecastSource.ECMWF_AIFS,
+    ForecastSource.ECMWF_IFS,
+    ForecastSource.JMA,
+    ForecastSource.ACCUWEATHER,
+    ForecastSource.MGM,
     ForecastSource.MET_NORWAY,
-    ForecastSource.MGM
+    ForecastSource.NOAA_GFS
 )
 
 private fun modelColor(source: ForecastSource): Color = when (source) {
     ForecastSource.CONSENSUS -> SeyhanCyan
-    ForecastSource.ECMWF_IFS -> CukurovaAmber
+    ForecastSource.UKMO_10KM -> Color(0xFF38BDF8)
     ForecastSource.DWD_ICON -> MintEmerald
-    ForecastSource.NOAA_GFS -> LavenderModel
-    ForecastSource.MET_NORWAY -> CitrusOrange
-    ForecastSource.MGM -> CoralAlert
     ForecastSource.METEO_FRANCE -> Color(0xFF60A5FA)
+    ForecastSource.ECMWF_AIFS -> Color(0xFFE879F9)
+    ForecastSource.ECMWF_IFS -> CukurovaAmber
+    ForecastSource.JMA -> Color(0xFF2DD4BF)
+    ForecastSource.ACCUWEATHER -> Color(0xFFFACC15)
+    ForecastSource.MGM -> CoralAlert
+    ForecastSource.MET_NORWAY -> CitrusOrange
+    ForecastSource.NOAA_GFS -> LavenderModel
 }
 
 @Composable
@@ -120,16 +129,7 @@ fun ModelsHourlyScreen(
     }
 
     var activeModels by remember {
-        mutableStateOf(
-            setOf(
-                ForecastSource.CONSENSUS,
-                ForecastSource.ECMWF_IFS,
-                ForecastSource.DWD_ICON,
-                ForecastSource.NOAA_GFS,
-                ForecastSource.MET_NORWAY,
-                ForecastSource.MGM
-            )
-        )
+        mutableStateOf(ForecastSource.entries.toSet())
     }
     var selectedHorizonHours by remember { mutableIntStateOf(72) }
     var selectedHourIndex by remember { mutableIntStateOf(0) }
@@ -331,8 +331,14 @@ private fun ModelAgreementBanner(
                                     .background(c)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
+                            val weightPct = report.modelSkillScores[source]?.adaptiveWeightPct
+                            val chipLabel = if (weightPct != null && weightPct > 0) {
+                                "${source.shortLabel} ${weightPct}%"
+                            } else {
+                                source.shortLabel
+                            }
                             Text(
-                                text = source.shortLabel,
+                                text = chipLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -965,6 +971,21 @@ private fun ModelComparisonTableCard(
     val modelColWidth = (72f * fontScale).dp
     val rowsCount = if (expanded) min(maxHours, report.consensusHourly.size) else min(12, report.consensusHourly.size)
     val consensus = report.consensusHourly.take(rowsCount)
+    val activeColumns = remember(report.perModelHourly) {
+        listOf(
+            ForecastSource.CONSENSUS,
+            ForecastSource.UKMO_10KM,
+            ForecastSource.DWD_ICON,
+            ForecastSource.METEO_FRANCE,
+            ForecastSource.ECMWF_AIFS,
+            ForecastSource.ECMWF_IFS,
+            ForecastSource.JMA,
+            ForecastSource.ACCUWEATHER,
+            ForecastSource.MET_NORWAY,
+            ForecastSource.MGM,
+            ForecastSource.NOAA_GFS
+        ).filter { it == ForecastSource.CONSENSUS || report.perModelHourly.containsKey(it) }
+    }
     val perModelByEpoch = remember(report.perModelHourly) {
         report.perModelHourly.mapValues { (_, series) ->
             series.points.associateBy { it.epochSeconds }
@@ -1021,7 +1042,7 @@ private fun ModelComparisonTableCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TableCell(WeatherFormatting.tr("Day / Hour", "Gün / Saat", lang), timeColWidth, FontWeight.Bold)
-                    MODEL_ORDER.forEach { src ->
+                    activeColumns.forEach { src ->
                         TableCell(src.shortLabel, modelColWidth, FontWeight.Bold, modelColor(src))
                     }
                 }
@@ -1042,7 +1063,7 @@ private fun ModelComparisonTableCard(
                             weight = FontWeight.SemiBold,
                             color = modelColor(ForecastSource.CONSENSUS)
                         )
-                        MODEL_ORDER.filter { it != ForecastSource.CONSENSUS }.forEach { src ->
+                        activeColumns.filter { it != ForecastSource.CONSENSUS }.forEach { src ->
                             val exact = perModelByEpoch[src]?.get(cPt.epochSeconds)
                             val pt = exact ?: report.perModelHourly[src]?.points
                                 ?.minByOrNull { abs(it.epochSeconds - cPt.epochSeconds) }

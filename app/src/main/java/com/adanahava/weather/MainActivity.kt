@@ -376,6 +376,7 @@ fun AdanaHavaApp(viewModel: WeatherViewModel = viewModel()) {
                     )
                 }
             },
+            onSaveAccuWeatherKey = { viewModel.setAccuWeatherKey(it) },
             onSetUnits = { t, w -> viewModel.setUnits(t, w) },
             onSetLanguage = { viewModel.setLanguage(it) },
             onDismiss = { showSettingsSheet = false }

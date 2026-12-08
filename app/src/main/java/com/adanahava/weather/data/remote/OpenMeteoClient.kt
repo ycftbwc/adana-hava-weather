@@ -42,7 +42,7 @@ class OpenMeteoClient {
     private val isoDateTimeFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm").withZone(zoneId)
 
-    suspend fun fetchMultiModel(lat: Double, lon: Double): OpenMeteoBundle = coroutineScope {
+    suspend fun fetchMultiModel(lat: Double, lon: Double, elevationMeters: Int = 0): OpenMeteoBundle = coroutineScope {
         val bestMatchHourly = listOf(
             "temperature_2m", "relative_humidity_2m", "dew_point_2m", "apparent_temperature",
             "precipitation_probability", "precipitation", "rain", "showers", "weather_code",
@@ -63,16 +63,40 @@ class OpenMeteoClient {
             "wind_direction_10m_dominant", "shortwave_radiation_sum", "et0_fao_evapotranspiration"
         ).joinToString(",")
 
+        val ukmoHourly = listOf(
+            "temperature_2m", "relative_humidity_2m", "dew_point_2m", "apparent_temperature",
+            "precipitation_probability", "precipitation", "weather_code", "pressure_msl",
+            "cloud_cover", "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m"
+        ).joinToString(",")
+
         val ecmwfHourly = listOf(
             "temperature_2m", "relative_humidity_2m", "dew_point_2m", "apparent_temperature",
             "precipitation", "weather_code", "pressure_msl", "cloud_cover",
             "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "cape"
         ).joinToString(",")
 
+        val aifsHourly = listOf(
+            "temperature_2m", "relative_humidity_2m", "dew_point_2m", "apparent_temperature",
+            "precipitation", "weather_code", "pressure_msl", "cloud_cover",
+            "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m"
+        ).joinToString(",")
+
         val iconHourly = listOf(
             "temperature_2m", "relative_humidity_2m", "dew_point_2m", "apparent_temperature",
             "precipitation_probability", "precipitation", "weather_code", "pressure_msl",
             "cloud_cover", "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "cape"
+        ).joinToString(",")
+
+        val arpegeHourly = listOf(
+            "temperature_2m", "relative_humidity_2m", "dew_point_2m", "apparent_temperature",
+            "precipitation", "weather_code", "pressure_msl", "cloud_cover",
+            "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "cape"
+        ).joinToString(",")
+
+        val jmaHourly = listOf(
+            "temperature_2m", "relative_humidity_2m", "dew_point_2m", "apparent_temperature",
+            "precipitation_probability", "precipitation", "weather_code", "pressure_msl",
+            "cloud_cover", "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m"
         ).joinToString(",")
 
         val gfsHourly = listOf(
@@ -89,7 +113,8 @@ class OpenMeteoClient {
                     forecastDays = 14,
                     hourly = bestMatchHourly,
                     daily = bestMatchDaily,
-                    model = "best_match"
+                    model = "best_match",
+                    elevationMeters = elevationMeters
                 )
                 val root = HttpClientProvider.json.parseToJsonElement(HttpClientProvider.getString(url)).jsonObject
                 val elevation = root.doubleOrNull("elevation")?.roundToInt()
@@ -99,14 +124,15 @@ class OpenMeteoClient {
             }.getOrNull()
         }
 
-        val ecmwfDeferred = async {
+        val ukmoDeferred = async {
             fetchModelSeries(
                 lat = lat,
                 lon = lon,
-                forecastDays = 10,
-                hourly = ecmwfHourly,
-                model = "ecmwf_ifs025",
-                source = ForecastSource.ECMWF_IFS
+                forecastDays = 7,
+                hourly = ukmoHourly,
+                model = "ukmo_global_deterministic_10km",
+                source = ForecastSource.UKMO_10KM,
+                elevationMeters = elevationMeters
             )
         }
 
@@ -114,10 +140,59 @@ class OpenMeteoClient {
             fetchModelSeries(
                 lat = lat,
                 lon = lon,
-                forecastDays = 7,
+                forecastDays = 6,
                 hourly = iconHourly,
-                model = "icon_seamless",
-                source = ForecastSource.DWD_ICON
+                model = "icon_eu",
+                source = ForecastSource.DWD_ICON,
+                elevationMeters = elevationMeters
+            )
+        }
+
+        val arpegeDeferred = async {
+            fetchModelSeries(
+                lat = lat,
+                lon = lon,
+                forecastDays = 5,
+                hourly = arpegeHourly,
+                model = "meteofrance_arpege_europe",
+                source = ForecastSource.METEO_FRANCE,
+                elevationMeters = elevationMeters
+            )
+        }
+
+        val aifsDeferred = async {
+            fetchModelSeries(
+                lat = lat,
+                lon = lon,
+                forecastDays = 10,
+                hourly = aifsHourly,
+                model = "ecmwf_aifs025_single",
+                source = ForecastSource.ECMWF_AIFS,
+                elevationMeters = elevationMeters
+            )
+        }
+
+        val ecmwfDeferred = async {
+            fetchModelSeries(
+                lat = lat,
+                lon = lon,
+                forecastDays = 10,
+                hourly = ecmwfHourly,
+                model = "ecmwf_ifs",
+                source = ForecastSource.ECMWF_IFS,
+                elevationMeters = elevationMeters
+            )
+        }
+
+        val jmaDeferred = async {
+            fetchModelSeries(
+                lat = lat,
+                lon = lon,
+                forecastDays = 10,
+                hourly = jmaHourly,
+                model = "jma_seamless",
+                source = ForecastSource.JMA,
+                elevationMeters = elevationMeters
             )
         }
 
@@ -125,18 +200,23 @@ class OpenMeteoClient {
             fetchModelSeries(
                 lat = lat,
                 lon = lon,
-                forecastDays = 10,
+                forecastDays = 14,
                 hourly = gfsHourly,
                 model = "gfs_seamless",
-                source = ForecastSource.NOAA_GFS
+                source = ForecastSource.NOAA_GFS,
+                elevationMeters = elevationMeters
             )
         }
 
         val consensusResult = consensusDeferred.await()
         val perModel = linkedMapOf<ForecastSource, ModelHourlySeries>()
         consensusResult?.second?.let { perModel[ForecastSource.CONSENSUS] = it }
-        ecmwfDeferred.await()?.let { perModel[ForecastSource.ECMWF_IFS] = it }
+        ukmoDeferred.await()?.let { perModel[ForecastSource.UKMO_10KM] = it }
         iconDeferred.await()?.let { perModel[ForecastSource.DWD_ICON] = it }
+        arpegeDeferred.await()?.let { perModel[ForecastSource.METEO_FRANCE] = it }
+        aifsDeferred.await()?.let { perModel[ForecastSource.ECMWF_AIFS] = it }
+        ecmwfDeferred.await()?.let { perModel[ForecastSource.ECMWF_IFS] = it }
+        jmaDeferred.await()?.let { perModel[ForecastSource.JMA] = it }
         gfsDeferred.await()?.let { perModel[ForecastSource.NOAA_GFS] = it }
 
         val resolvedElevation = consensusResult?.first
@@ -312,7 +392,8 @@ class OpenMeteoClient {
         forecastDays: Int,
         hourly: String,
         model: String,
-        source: ForecastSource
+        source: ForecastSource,
+        elevationMeters: Int = 0
     ): ModelHourlySeries? = runCatching {
         val url = buildForecastUrl(
             lat = lat,
@@ -320,7 +401,8 @@ class OpenMeteoClient {
             forecastDays = forecastDays,
             hourly = hourly,
             daily = null,
-            model = model
+            model = model,
+            elevationMeters = elevationMeters
         )
         val root = HttpClientProvider.json.parseToJsonElement(HttpClientProvider.getString(url)).jsonObject
         val elevation = root.doubleOrNull("elevation")?.roundToInt()
@@ -333,7 +415,8 @@ class OpenMeteoClient {
         forecastDays: Int,
         hourly: String,
         daily: String?,
-        model: String
+        model: String,
+        elevationMeters: Int = 0
     ): String {
         val sb = StringBuilder("https://api.open-meteo.com/v1/forecast")
             .append("?latitude=").append(lat)
@@ -344,6 +427,9 @@ class OpenMeteoClient {
             .append("&hourly=").append(hourly)
         if (!daily.isNullOrBlank()) {
             sb.append("&daily=").append(daily)
+        }
+        if (elevationMeters > 0) {
+            sb.append("&elevation=").append(elevationMeters)
         }
         sb.append("&models=").append(model)
         return sb.toString()
@@ -446,11 +532,15 @@ class OpenMeteoClient {
             )
         }
 
+        val trimmedPoints = points.dropLastWhile {
+            it.tempC == null && it.precipMm == null && it.windSpeedKmh == null
+        }
+
         return ModelHourlySeries(
             source = source,
             modelRunInfo = modelRunInfo,
             elevationM = elevationM,
-            points = points
+            points = trimmedPoints
         )
     }
 

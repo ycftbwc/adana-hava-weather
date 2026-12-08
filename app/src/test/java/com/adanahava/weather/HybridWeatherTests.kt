@@ -1,6 +1,7 @@
 package com.adanahava.weather
 
 import com.adanahava.weather.data.AdanaPresets
+import com.adanahava.weather.data.remote.AccuWeatherClient
 import com.adanahava.weather.data.remote.GeminiWeatherAgent
 import com.adanahava.weather.data.remote.MgmClient
 import com.adanahava.weather.domain.engine.HybridMicroclimateEngine
@@ -200,5 +201,184 @@ class HybridWeatherTests {
         assertEquals(WeatherCode.CLOUDY, parsed[0].weatherCode)
         assertEquals(5.0, parsed[1].tempC!!, 0.01)
         assertEquals(WeatherCode.PARTLY_CLOUDY, parsed[1].weatherCode)
+    }
+
+    @Test
+    fun adaptiveSkillWeightingFavorsAccurateAdanaModels() {
+        val target = AdanaPresets.defaultLocations.first()
+        val baseEpoch = 1765123200L
+
+        fun makeSeries(source: ForecastSource, tempC: Double): ModelHourlySeries {
+            val pts = (0..12).map { h ->
+                HourlyPoint(
+                    epochSeconds = baseEpoch + h * 3600L,
+                    isoTime = "2026-12-07T${String.format("%02d", h % 24)}:00:00Z",
+                    tempC = tempC,
+                    dewPointC = HybridMicroclimateEngine.computeMagnusDewPoint(tempC, 50.0),
+                    humidityPct = 50.0,
+                    precipMm = 0.0,
+                    precipProbPct = 10.0,
+                    windSpeedKmh = 10.0,
+                    weatherCode = WeatherCode.PARTLY_CLOUDY
+                )
+            }
+            return ModelHourlySeries(source, source.shortLabel, 52, pts)
+        }
+
+        val perModelSeries = mapOf(
+            ForecastSource.UKMO_10KM to makeSeries(ForecastSource.UKMO_10KM, 7.5),
+            ForecastSource.DWD_ICON to makeSeries(ForecastSource.DWD_ICON, 8.0),
+            ForecastSource.NOAA_GFS to makeSeries(ForecastSource.NOAA_GFS, 5.5)
+        )
+
+        val liveObs = makeObservation(
+            90101, "Seyhan", target.latitude, target.longitude, 52,
+            7.7, 50.0, 10.0, 20.0, 1014.0
+        )
+        val blend = HybridMicroclimateEngine.interpolateHybridCurrent(
+            target, 52, listOf(liveObs), null, baseEpoch
+        )
+        val consensus = HybridMicroclimateEngine.buildConsensusForecast(
+            blendedCurrent = blend.blendedCurrent,
+            perModelSeries = perModelSeries,
+            mgmHourly = emptyList(),
+            mgmDaily = emptyList(),
+            baseDaily = emptyList(),
+            airQuality = null,
+            location = target,
+            targetElevationM = 52,
+            nowEpochSec = baseEpoch
+        )
+
+        assertTrue(consensus.consensusHourly.isNotEmpty())
+        val ukmoSkill = consensus.modelSkillScores[ForecastSource.UKMO_10KM]
+        val gfsSkill = consensus.modelSkillScores[ForecastSource.NOAA_GFS]
+        assertTrue("Expected UKMO skill score > GFS", (ukmoSkill?.liveSkillScore ?: 0) > (gfsSkill?.liveSkillScore ?: 100))
+        assertTrue("Expected UKMO adaptive weight > GFS", (ukmoSkill?.adaptiveWeightPct ?: 0) > (gfsSkill?.adaptiveWeightPct ?: 100))
+        val firstTemp = consensus.consensusHourly.first().tempC!!
+        assertTrue("Expected consensus temp near 7.7C, got $firstTemp", firstTemp in 6.5..8.5)
+        for (pt in consensus.consensusHourly) {
+            val t = pt.tempC
+            val rh = pt.humidityPct
+            val dp = pt.dewPointC
+            if (rh != null) {
+                assertTrue("Humidity out of bounds: $rh", rh in 5.0..100.0)
+            }
+            if (t != null && dp != null) {
+                assertTrue("Dew point $dp > temp $t", dp <= t + 0.01)
+            }
+        }
+    }
+
+    @Test
+    fun multiSourceDailyAnchoringAndBiasCorrection() {
+        val target = AdanaPresets.defaultLocations.first()
+        val baseEpoch = 1765123200L
+        val points = (0..48).map { h ->
+            HourlyPoint(
+                epochSeconds = baseEpoch + h * 3600L,
+                isoTime = "2026-12-0${7 + h / 24}T${String.format("%02d", h % 24)}:00:00Z",
+                tempC = 11.0,
+                humidityPct = 55.0,
+                precipMm = 0.0,
+                precipProbPct = 15.0,
+                windSpeedKmh = 9.0,
+                weatherCode = WeatherCode.CLEAR
+            )
+        }
+        val perModelSeries = mapOf(
+            ForecastSource.ECMWF_IFS to ModelHourlySeries(ForecastSource.ECMWF_IFS, "ecmwf", 52, points),
+            ForecastSource.DWD_ICON to ModelHourlySeries(ForecastSource.DWD_ICON, "icon", 52, points.map { it.copy(tempC = 11.5) })
+        )
+        val liveObs = makeObservation(
+            90101, "Seyhan", target.latitude, target.longitude, 52,
+            9.5, 55.0, 9.0, 30.0, 1015.0
+        )
+        val blend = HybridMicroclimateEngine.interpolateHybridCurrent(
+            target, 52, listOf(liveObs), null, baseEpoch
+        )
+        val consensus = HybridMicroclimateEngine.buildConsensusForecast(
+            blendedCurrent = blend.blendedCurrent,
+            perModelSeries = perModelSeries,
+            mgmHourly = emptyList(),
+            mgmDaily = emptyList(),
+            baseDaily = emptyList(),
+            airQuality = null,
+            location = target,
+            targetElevationM = 52,
+            nowEpochSec = baseEpoch
+        )
+
+        assertTrue("Bias correction should be bounded, got ${consensus.mgmBiasCorrectionC}", consensus.mgmBiasCorrectionC in -5.0..5.0)
+        assertTrue(consensus.dailyForecasts.isNotEmpty())
+        for (day in consensus.dailyForecasts) {
+            assertTrue("Expected tempMaxC >= tempMinC", day.tempMaxC >= day.tempMinC)
+        }
+    }
+
+    @Test
+    fun accuWeatherHourlyAndDailyParseCorrectly() {
+        val hourlyJson = """
+            [
+              {
+                "DateTime": "2026-12-08T17:00:00+03:00",
+                "EpochDateTime": 1796738400,
+                "WeatherIcon": 1,
+                "IconPhrase": "Sunny",
+                "HasPrecipitation": false,
+                "IsDaylight": true,
+                "Temperature": {"Value": 6.2, "Unit": "C"},
+                "RealFeelTemperature": {"Value": 2.9, "Unit": "C"},
+                "DewPoint": {"Value": -6.8, "Unit": "C"},
+                "RelativeHumidity": 38,
+                "TotalLiquid": {"Value": 0.0, "Unit": "mm"},
+                "Rain": {"Value": 0.0, "Unit": "mm"},
+                "PrecipitationProbability": 5,
+                "Wind": {"Speed": {"Value": 14.5}, "Direction": {"Degrees": 350}},
+                "WindGust": {"Speed": {"Value": 24.0}},
+                "Visibility": {"Value": 16.1},
+                "CloudCover": 10,
+                "UVIndexFloat": 1.2,
+                "SolarIrradiance": {"Value": 120.0},
+                "Evapotranspiration": {"Value": 0.1}
+              }
+            ]
+        """.trimIndent()
+        val series = AccuWeatherClient().parseHourlyJson(hourlyJson, 130, "Kurttepe")
+        assertEquals(1, series.points.size)
+        val pt = series.points.first()
+        assertEquals(6.2, pt.tempC!!, 0.01)
+        assertEquals(2.9, pt.apparentTempC!!, 0.01)
+        assertEquals(38.0, pt.humidityPct!!, 0.01)
+        assertEquals(WeatherCode.CLEAR, pt.weatherCode)
+
+        val dailyJson = """
+            {
+              "DailyForecasts": [
+                {
+                  "Date": "2026-12-08T07:00:00+03:00",
+                  "Temperature": {"Minimum": {"Value": 0.5}, "Maximum": {"Value": 10.2}},
+                  "RealFeelTemperature": {"Minimum": {"Value": -1.0}, "Maximum": {"Value": 9.0}},
+                  "Sun": {"Rise": "2026-12-08T07:39:00+03:00", "Set": "2026-12-08T17:22:00+03:00"},
+                  "Day": {
+                    "Icon": 1,
+                    "IconPhrase": "Sunny",
+                    "PrecipitationProbability": 10,
+                    "TotalLiquid": {"Value": 0.0},
+                    "Wind": {"Speed": {"Value": 18.0}, "Direction": {"Degrees": 355}},
+                    "WindGust": {"Speed": {"Value": 30.0}}
+                  },
+                  "Night": {"TotalLiquid": {"Value": 0.0}},
+                  "AirAndPollen": [{"Name": "UVIndex", "Value": 3}]
+                }
+              ]
+            }
+        """.trimIndent()
+        val daily = AccuWeatherClient().parseDailyJson(dailyJson)
+        assertEquals(1, daily.size)
+        assertEquals("2026-12-08", daily.first().dateIso)
+        assertEquals(10.2, daily.first().tempMaxC, 0.01)
+        assertEquals(0.5, daily.first().tempMinC, 0.01)
+        assertEquals("07:39", daily.first().sunriseIso)
     }
 }

@@ -245,6 +245,7 @@ private fun LocationRowCard(
 fun SettingsSheet(
     settings: UserSettings,
     onSaveGeminiConfig: (String, String) -> Unit,
+    onSaveAccuWeatherKey: (String) -> Unit = {},
     onSetUnits: (TempUnit, WindUnit) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onDismiss: () -> Unit
@@ -253,6 +254,8 @@ fun SettingsSheet(
     var apiKey by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var model by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
     var showKey by remember { mutableStateOf(false) }
+    var accuKey by remember(settings.accuWeatherApiKey) { mutableStateOf(settings.accuWeatherApiKey) }
+    var showAccuKey by remember { mutableStateOf(false) }
 
     val modelPresets = listOf("gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro")
 
@@ -388,6 +391,63 @@ fun SettingsSheet(
                     selected = settings.language == AppLanguage.TR,
                     onClick = { onSetLanguage(AppLanguage.TR) },
                     label = { Text("Türkçe") }
+                )
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = WeatherFormatting.tr(
+                    "AccuWeather API Key (Optional Override)",
+                    "AccuWeather API Anahtarı (İsteğe Bağlı)",
+                    settings.language
+                ),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = WeatherFormatting.tr(
+                    "Breezy Weather's public Enterprise key is active by default. Enter your own key only if you want to override it.",
+                    "Breezy Weather'ın herkese açık Enterprise anahtarı varsayılan olarak etkindir. Yalnızca üzerine yazmak isterseniz kendi anahtarınızı girin.",
+                    settings.language
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = accuKey,
+                onValueChange = { accuKey = it },
+                label = {
+                    Text(
+                        WeatherFormatting.tr(
+                            "AccuWeather API Key",
+                            "AccuWeather API Anahtarı",
+                            settings.language
+                        )
+                    )
+                },
+                singleLine = true,
+                visualTransformation = if (showAccuKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showAccuKey = !showAccuKey }) {
+                        Icon(
+                            imageVector = if (showAccuKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = null
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { onSaveAccuWeatherKey(accuKey.trim()) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    WeatherFormatting.tr(
+                        "Save AccuWeather Key",
+                        "AccuWeather Anahtarını Kaydet",
+                        settings.language
+                    )
                 )
             }
         }

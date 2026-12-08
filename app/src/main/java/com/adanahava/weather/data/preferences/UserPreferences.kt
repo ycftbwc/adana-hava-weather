@@ -25,6 +25,7 @@ class UserPreferences(private val context: Context) {
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val OPENWEATHER_KEY = stringPreferencesKey("openweather_api_key")
+        val ACCUWEATHER_KEY = stringPreferencesKey("accuweather_api_key")
         val TEMP_UNIT = stringPreferencesKey("temp_unit")
         val WIND_UNIT = stringPreferencesKey("wind_unit")
         val LANGUAGE = stringPreferencesKey("app_language")
@@ -36,6 +37,7 @@ class UserPreferences(private val context: Context) {
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             geminiModel = prefs[Keys.GEMINI_MODEL] ?: "gemini-3.5-flash-lite",
             openWeatherApiKey = prefs[Keys.OPENWEATHER_KEY] ?: "",
+            accuWeatherApiKey = prefs[Keys.ACCUWEATHER_KEY] ?: "",
             tempUnit = runCatching { TempUnit.valueOf(prefs[Keys.TEMP_UNIT] ?: "CELSIUS") }
                 .getOrDefault(TempUnit.CELSIUS),
             windUnit = runCatching { WindUnit.valueOf(prefs[Keys.WIND_UNIT] ?: "KMH") }
@@ -92,6 +94,10 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setOpenWeatherKey(apiKey: String) {
         context.dataStore.edit { it[Keys.OPENWEATHER_KEY] = apiKey.trim() }
+    }
+
+    suspend fun setAccuWeatherKey(apiKey: String) {
+        context.dataStore.edit { it[Keys.ACCUWEATHER_KEY] = apiKey.trim() }
     }
 
     suspend fun setUnits(tempUnit: TempUnit, windUnit: WindUnit) {

@@ -108,7 +108,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             _isLoading.value = true
             _errorMessage.value = null
             runCatching {
-                repository.loadHybridReport(location)
+                repository.loadHybridReport(location, uiState.value.settings.accuWeatherApiKey)
             }.onSuccess { report ->
                 _report.value = report
                 _isLoading.value = false
@@ -198,6 +198,13 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     fun saveGeminiConfig(apiKey: String, model: String) {
         viewModelScope.launch { prefs.setGeminiConfig(apiKey, model) }
+    }
+
+    fun setAccuWeatherKey(apiKey: String) {
+        viewModelScope.launch {
+            prefs.setAccuWeatherKey(apiKey)
+            refreshWeather()
+        }
     }
 
     fun setUnits(tempUnit: TempUnit, windUnit: WindUnit) {

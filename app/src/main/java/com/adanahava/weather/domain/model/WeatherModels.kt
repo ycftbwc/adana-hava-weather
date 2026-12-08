@@ -21,11 +21,15 @@ enum class WeatherCode {
 enum class ForecastSource(val displayName: String, val shortLabel: String) {
     CONSENSUS("Hybrid Consensus", "Consensus"),
     MGM("MGM Türkiye", "MGM"),
+    UKMO_10KM("UK Met Office 10km", "UKMO"),
+    DWD_ICON("DWD ICON-EU 7km", "ICON-EU"),
+    METEO_FRANCE("Météo-France ARPEGE", "ARPEGE"),
+    ECMWF_AIFS("ECMWF AIFS (AI)", "AIFS"),
     ECMWF_IFS("ECMWF IFS 9km", "ECMWF"),
-    DWD_ICON("DWD ICON 7km", "ICON"),
-    NOAA_GFS("NOAA GFS", "GFS"),
+    JMA("JMA Seamless", "JMA"),
+    ACCUWEATHER("AccuWeather", "Accu"),
     MET_NORWAY("MET Norway (Yr)", "Yr.no"),
-    METEO_FRANCE("Météo-France ARPEGE", "ARPEGE")
+    NOAA_GFS("NOAA GFS", "GFS")
 }
 
 enum class TempUnit { CELSIUS, FAHRENHEIT }
@@ -280,6 +284,13 @@ data class MicroclimateAdvisory(
 
 enum class AdvisoryLevel { INFO, CAUTION, WARNING }
 
+data class ModelSkillInfo(
+    val source: ForecastSource,
+    val adaptiveWeightPct: Int,
+    val liveTempErrorC: Double?,
+    val liveSkillScore: Int
+)
+
 data class HybridMicroclimateReport(
     val location: SavedLocation,
     val resolvedElevationM: Int,
@@ -297,7 +308,8 @@ data class HybridMicroclimateReport(
     val modelAgreementScore: Int,
     val advisories: List<MicroclimateAdvisory>,
     val sourceStatuses: List<SourceStatus>,
-    val fetchedAtEpochMs: Long
+    val fetchedAtEpochMs: Long,
+    val modelSkillScores: Map<ForecastSource, ModelSkillInfo> = emptyMap()
 )
 
 enum class ChatRole { USER, ASSISTANT }
@@ -316,6 +328,7 @@ data class UserSettings(
     val geminiApiKey: String = "",
     val geminiModel: String = "gemini-3.5-flash-lite",
     val openWeatherApiKey: String = "",
+    val accuWeatherApiKey: String = "",
     val tempUnit: TempUnit = TempUnit.CELSIUS,
     val windUnit: WindUnit = WindUnit.KMH,
     val language: AppLanguage = AppLanguage.EN

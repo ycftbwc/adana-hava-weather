@@ -22,11 +22,12 @@ import java.util.Locale
 
 class MetNorwayClient {
 
-    suspend fun fetchForecast(lat: Double, lon: Double): ModelHourlySeries? {
+    suspend fun fetchForecast(lat: Double, lon: Double, elevationMeters: Int = 0): ModelHourlySeries? {
         return try {
             val latStr = String.format(Locale.US, "%.4f", lat)
             val lonStr = String.format(Locale.US, "%.4f", lon)
-            val url = "https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=$latStr&lon=$lonStr"
+            val altParam = if (elevationMeters > 0) "&altitude=$elevationMeters" else ""
+            val url = "https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=$latStr&lon=$lonStr$altParam"
             val raw = HttpClientProvider.getString(url)
             val root = HttpClientProvider.json.parseToJsonElement(raw).jsonObject
 
