@@ -554,7 +554,40 @@ object HybridMicroclimateEngine {
         val mgmByDate = mgmDaily.associateBy { it.dateIso.take(10) }
         val accuByDate = accuDaily.associateBy { it.dateIso.take(10) }
 
-        val mergedDaily = baseDaily.map { day ->
+        val dailySourceList = when {
+            baseDaily.isNotEmpty() -> baseDaily
+            mgmDaily.isNotEmpty() -> mgmDaily
+            accuDaily.isNotEmpty() -> accuDaily
+            else -> hourlyByDate.entries.mapNotNull { (dateKey, pts) ->
+                val temps = pts.mapNotNull { it.tempC }
+                if (temps.isEmpty()) return@mapNotNull null
+                val (code, en, tr) = AdanaPresets.mapWmoCode(null)
+                DailyForecast(
+                    dateIso = dateKey,
+                    weatherCode = pts.firstOrNull()?.weatherCode ?: code,
+                    conditionTextEn = en,
+                    conditionTextTr = tr,
+                    tempMaxC = temps.max(),
+                    tempMinC = temps.min(),
+                    apparentMaxC = null,
+                    apparentMinC = null,
+                    precipSumMm = pts.mapNotNull { it.precipMm }.sum(),
+                    precipHours = null,
+                    precipProbMaxPct = pts.mapNotNull { it.precipProbPct }.maxOrNull()?.roundToInt(),
+                    windMaxKmh = pts.mapNotNull { it.windSpeedKmh }.maxOrNull(),
+                    windGustsMaxKmh = pts.mapNotNull { it.windGustsKmh }.maxOrNull(),
+                    windDirDeg = pts.firstOrNull()?.windDirDeg,
+                    uvMax = pts.mapNotNull { it.uvIndex }.maxOrNull(),
+                    sunriseIso = null,
+                    sunsetIso = null,
+                    daylightSeconds = null,
+                    et0SumMm = null,
+                    shortwaveRadSumMj = null
+                )
+            }.sortedBy { it.dateIso }
+        }
+
+        val mergedDaily = dailySourceList.map { day ->
             val key = day.dateIso.take(10)
             val mgm = mgmByDate[key]
             val accu = accuByDate[key]
